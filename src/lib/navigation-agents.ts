@@ -66,7 +66,7 @@ const AGENT_PAGE_CONFIG: Record<
   { label: string; path: string; icon: LucideIcon }
 > = {
   calls: { label: "Calls", path: "/calls", icon: Phone },
-  // Staging: listed right after Calls for every agent who has Calls.
+  // Listed only when the server includes it (agents with a dialer account).
   "dialer-calls": { label: "Predictive Dialer", path: "/dialer-calls", icon: Headset },
   "call-logs": { label: "Call Logs", path: "/call-logs", icon: History },
   "lead-manual-update": {
@@ -81,10 +81,7 @@ function agentHref(path: string, agent: NavAgent) {
 }
 
 export function buildAgentPageNavItems(agent: NavAgent): NavigationItem[] {
-  const pages = agent.pages.flatMap((page) =>
-    page === "calls" ? ["calls", "dialer-calls"] : [page],
-  );
-  return pages.flatMap((page) => {
+  return agent.pages.flatMap((page) => {
     const config = AGENT_PAGE_CONFIG[page];
     if (!config) return [];
 

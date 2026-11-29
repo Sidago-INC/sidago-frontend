@@ -54,6 +54,8 @@ export type NavigationOptions = {
   // Brands added after svg, 95rm and benton.
   extraBrands?: { code: string; displayName: string }[];
   isSuperOwner?: boolean;
+  /** The signed-in agent has a predictive-dialer account (pilot). */
+  agentHasDialer?: boolean;
 };
 
 export type NavigationUserContext = {
@@ -69,11 +71,6 @@ const AGENT_CHILDREN: NavigationItem[] = [
     icon: Phone,
   },
   {
-    label: "Predictive Dialer",
-    href: "/dialer-calls",
-    icon: Headset,
-  },
-  {
     label: "Call Logs",
     href: "/call-logs",
     icon: History,
@@ -84,6 +81,11 @@ const AGENT_CHILDREN: NavigationItem[] = [
     icon: RefreshCw,
   },
 ];
+
+/** The slug the per-agent pages use for this user (same rule as the menu links). */
+export function agentSlugOf(user: { id?: string; name?: string }) {
+  return slugifyAgentName(user.name || user.id || "agent");
+}
 
 function slugifyAgentName(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
@@ -102,7 +104,10 @@ function withAgentParams(href: string, agent: { id?: string; name?: string }) {
   return `${href}?agent=${agentSlug}&agentId=${agentId}`;
 }
 
-function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
+function buildAgentNavigation(
+  user?: NavigationUserContext,
+  options?: NavigationOptions,
+): NavigationItem[] {
   if (!user) {
     return agentNavigation;
   }
@@ -123,11 +128,15 @@ function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
       href: withAgentParams("/calls", user),
       icon: Phone,
     },
-    {
-      label: "Predictive Dialer",
-      href: withAgentParams("/dialer-calls", user),
-      icon: Headset,
-    },
+    ...(options?.agentHasDialer
+      ? [
+          {
+            label: "Predictive Dialer",
+            href: withAgentParams("/dialer-calls", user),
+            icon: Headset,
+          },
+        ]
+      : []),
     {
       label: "Call Logs",
       href: withAgentParams("/call-logs", user),
@@ -634,7 +643,7 @@ export const getNavigationsForRole = (
   }
 
   if (roleOrUser.role === "agent") {
-    return buildAgentNavigation(roleOrUser);
+    return buildAgentNavigation(roleOrUser, options);
   }
 
   if (roleOrUser.role === "admin") {

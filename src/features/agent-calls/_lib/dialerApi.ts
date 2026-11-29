@@ -19,6 +19,8 @@ export type DialerState = {
   missingConfig: string[];
   brand: string;
   enabled: boolean;
+  /** This agent has an active predictive-dialer account (pilot: per agent). */
+  agentLinked?: boolean;
   session: DialerSession | null;
   /** The viewer may change dialer settings (admin / dialer.manage). */
   canManage?: boolean;
