@@ -1,4 +1,5 @@
 import {
+  Headset,
   History,
   Phone,
   RefreshCw,
@@ -65,6 +66,8 @@ const AGENT_PAGE_CONFIG: Record<
   { label: string; path: string; icon: LucideIcon }
 > = {
   calls: { label: "Calls", path: "/calls", icon: Phone },
+  // Listed only when the server includes it (agents with a dialer account).
+  "dialer-calls": { label: "Predictive Dialer", path: "/dialer-calls", icon: Headset },
   "call-logs": { label: "Call Logs", path: "/call-logs", icon: History },
   "lead-manual-update": {
     label: "Lead Manual Update",
@@ -166,6 +169,7 @@ export function brandCodeToCampaignLabel(
 
 export const ADMIN_AGENT_ROUTE_PATHS = [
   "/calls",
+  "/dialer-calls",
   "/call-logs",
   "/lead-manual-update",
   "/sms",

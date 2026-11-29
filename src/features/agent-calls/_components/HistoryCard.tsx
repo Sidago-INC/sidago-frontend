@@ -15,7 +15,10 @@ export function HistoryCard({ title, value, icon, className }: Props) {
       <SectionLabel icon={icon} className="mb-3">
         {title}
       </SectionLabel>
-      <p className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-gray-300">
+      <p
+        data-testid={`history-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
+        className="whitespace-pre-wrap text-sm leading-relaxed text-slate-600 dark:text-gray-300"
+      >
         {value || "-"}
       </p>
     </CardShell>
