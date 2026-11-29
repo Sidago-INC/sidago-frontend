@@ -1,6 +1,5 @@
 import { Flame, Info, ListOrdered, Pause, Play, Power, X } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useEffect, useRef } from "react";
 import type { DialerController } from "../_lib/useDialer";
 import type { AgentScreenLogin } from "../_lib/dialerApi";
 
@@ -14,29 +13,22 @@ const STATUS_LABEL: Record<string, { label: string; className: string; dot: stri
 };
 
 /**
- * The hidden VICIdial agent screen. The login is POSTed into the frame by a
- * form that submits itself once, so the passwords are never part of a URL.
+ * The hidden VICIdial agent screen, opened by its address with the login in
+ * the query string. VICIdial only goes straight through to the agent screen
+ * when it is opened this way (production check 2026-11-29: a form POST into
+ * the frame stops at its login form, which nobody can click inside a hidden
+ * frame). The backend sends the login as action + fields.
  */
 function AgentScreenFrame({ login }: { login: AgentScreenLogin }) {
-  const formRef = useRef<HTMLFormElement>(null);
-  const frameName = "vicidial-agent-session";
-  useEffect(() => {
-    formRef.current?.submit();
-  }, [login]);
+  const src = `${login.action}?${new URLSearchParams(login.fields).toString()}`;
   return (
-    <>
-      <iframe
-        name={frameName}
-        title="VICIdial agent session"
-        allow="microphone; autoplay"
-        style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", border: 0 }}
-      />
-      <form ref={formRef} method="post" action={login.action} target={frameName} style={{ display: "none" }}>
-        {Object.entries(login.fields).map(([name, value]) => (
-          <input key={name} type="hidden" name={name} value={value} readOnly />
-        ))}
-      </form>
-    </>
+    <iframe
+      key={src}
+      src={src}
+      title="VICIdial agent session"
+      allow="microphone; autoplay"
+      style={{ position: "absolute", width: 1, height: 1, opacity: 0, pointerEvents: "none", border: 0 }}
+    />
   );
 }
 
