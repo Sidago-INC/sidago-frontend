@@ -1,4 +1,5 @@
 import {
+  Headset,
   History,
   Phone,
   RefreshCw,
@@ -65,6 +66,8 @@ const AGENT_PAGE_CONFIG: Record<
   { label: string; path: string; icon: LucideIcon }
 > = {
   calls: { label: "Calls", path: "/calls", icon: Phone },
+  // Staging: listed right after Calls for every agent who has Calls.
+  "dialer-calls": { label: "Predictive Dialer", path: "/dialer-calls", icon: Headset },
   "call-logs": { label: "Call Logs", path: "/call-logs", icon: History },
   "lead-manual-update": {
     label: "Lead Manual Update",
@@ -78,7 +81,10 @@ function agentHref(path: string, agent: NavAgent) {
 }
 
 export function buildAgentPageNavItems(agent: NavAgent): NavigationItem[] {
-  return agent.pages.flatMap((page) => {
+  const pages = agent.pages.flatMap((page) =>
+    page === "calls" ? ["calls", "dialer-calls"] : [page],
+  );
+  return pages.flatMap((page) => {
     const config = AGENT_PAGE_CONFIG[page];
     if (!config) return [];
 
@@ -166,6 +172,7 @@ export function brandCodeToCampaignLabel(
 
 export const ADMIN_AGENT_ROUTE_PATHS = [
   "/calls",
+  "/dialer-calls",
   "/call-logs",
   "/lead-manual-update",
   "/sms",

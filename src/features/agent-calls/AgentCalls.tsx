@@ -17,6 +17,13 @@ import { getAgentKeyFromCookie, getCallBackDateError } from "./_lib/utils";
 import { resolveAgentSlug, agentCallsApi } from "./_lib/agentCallsApi";
 import type { QueueLead, LeadDetailResponse } from "./_lib/apiTypes";
 import { QueuePriorityNotice } from "./_components/QueuePriorityNotice";
+import { DialerBar } from "./_components/DialerBar";
+import { DialerWaitingView } from "./_components/DialerWaitingView";
+import { LiveCallCard } from "./_components/LiveCallCard";
+import { HotLeadsPanel } from "./_components/HotLeadsPanel";
+import { SimulatorPanel } from "./_components/SimulatorPanel";
+import { useDialer } from "./_lib/useDialer";
+import { playChime } from "./_lib/chime";
 import {
   QueueTimezoneFilter,
   type QueueTimezone,
@@ -63,6 +70,31 @@ function formFromDetail(d: LeadDetailResponse): CallsFormState {
   };
 }
 
+// A dialer call can connect a lead that is not in this agent's queue (another
+// agent's lead on the same brand). Build the queue-shaped record from its detail.
+function queueLeadFromDetail(d: LeadDetailResponse): QueueLead {
+  return {
+    leadId: d.lead.id,
+    leadIdExternal: d.lead.leadIdExternal,
+    fullName: d.lead.fullName,
+    phone: d.lead.phone,
+    phoneExtension: d.lead.phoneExtension,
+    email: d.lead.email,
+    role: d.lead.role,
+    timezone: d.lead.timezone,
+    contactType: d.lead.contactType,
+    leadType: d.brandState.leadType,
+    lastCalledDate: d.brandState.lastCalledDate,
+    followUpDate: d.brandState.followUpDate,
+    companyId: d.lead.companyId,
+    companyName: d.company?.companyName ?? null,
+    companySymbol: d.company?.companySymbol ?? null,
+    notWorkAnymore: d.lead.notWorkAnymore,
+    matchedBlock: 1,
+    timezonePriority: "",
+  };
+}
+
 function errMessage(err: unknown): string {
   if (err && typeof err === "object" && "message" in err) {
     const m = (err as { message: string | string[] }).message;
@@ -71,7 +103,12 @@ function errMessage(err: unknown): string {
   return "An unexpected error occurred.";
 }
 
-export function AgentCalls() {
+/**
+ * The Calls page. With `dialerPage` it is the Predictive Dialer page
+ * (/dialer-calls): the same page plus the dialer bar. The agent goes back to
+ * normal work by stopping the dialer and opening Calls.
+ */
+export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}) {
   const [searchParams] = useSearchParams();
   const agentSlug = searchParams.get("agent") ?? resolveAgentSlug(getAgentKeyFromCookie());
   const [leads, setLeads] = useState<QueueLead[]>([]);
@@ -135,6 +172,12 @@ export function AgentCalls() {
       return Math.min(prev, Math.max(res.data.length - 1, 0));
     });
   };
+  // Predictive dialing lives only on the Predictive Dialer page (/dialer-calls).
+  // On the normal Calls page the hook stays switched off, so that page works
+  // exactly as before.
+  const dialer = useDialer(agentSlug, { enabled: dialerPage });
+  // Set when the dialer connects a lead that is not in this agent's queue.
+  const [dialerLead, setDialerLead] = useState<QueueLead | null>(null);
 
   // Queue: load on mount + refetch every 90s, and again when the filter changes
   useEffect(() => {
@@ -164,7 +207,27 @@ export function AgentCalls() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentSlug, timezone]);
 
-  const currentLead: QueueLead | null = leads[currentIndex] ?? null;
+  const [hotOpen, setHotOpen] = useState(false);
+  // Hot leads and callbacks due: never auto-dialled, so they get their own panel.
+  const hotLeads = leads.filter((lead) => lead.leadType === "Hot");
+  // Dialer mode: once dialing starts, leads come to the agent. The manual list,
+  // lead picker and Skip step aside so there is only one way of working at a time.
+  const dialerMode = dialer.sessionOpen;
+
+  // Screen pop: the moment a person answers, show that lead - and keep showing
+  // it until the outcome is saved. The connected call makes its company "called
+  // today", so the 90-second queue refresh drops the lead from the list mid-call;
+  // the page therefore keeps its own copy of the lead (dialerLead) for the call.
+  const activeCallId = dialer.activeCall?.callId ?? null;
+  const activeCallLeadId = dialer.activeCall?.leadId ?? null;
+  const callLeadFromQueue = activeCallLeadId
+    ? leads.find((lead) => lead.leadId === activeCallLeadId) ?? null
+    : null;
+  const currentLead: QueueLead | null = activeCallLeadId
+    ? (dialerLead?.leadId === activeCallLeadId ? dialerLead : null) ?? callLeadFromQueue
+    : dialerMode
+      ? null
+      : leads[currentIndex] ?? null;
   const currentLeadId = currentLead?.leadId;
   // Derived, so the form is empty on the first render after a lead change too.
   const form: CallsFormState =
@@ -186,6 +249,80 @@ export function AgentCalls() {
       values: patch(slot && slot.leadId === leadId ? slot.values : emptyForm()),
     }));
   };
+
+  useEffect(() => {
+    if (!activeCallLeadId) {
+      setDialerLead(null);
+      return;
+    }
+    const inQueue = leads.find((lead) => lead.leadId === activeCallLeadId);
+    if (inQueue) {
+      setDialerLead(inQueue);
+      return;
+    }
+    let cancelled = false;
+    agentCallsApi
+      .detail(activeCallLeadId, agentSlug)
+      .then((res) => {
+        if (!cancelled) setDialerLead(queueLeadFromDetail(res));
+      })
+      .catch((err) => {
+        if (!cancelled) setModal({ title: "Could not open the connected lead", message: errMessage(err) });
+      });
+    return () => {
+      cancelled = true;
+    };
+    // Re-run per connected call, not on every queue refetch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeCallId, activeCallLeadId, agentSlug]);
+
+  // Make a new connected call impossible to miss: a chime, and the tab title.
+  const poppedCallRef = useRef<string | null>(null);
+  const baseTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "");
+  useEffect(() => {
+    if (!activeCallId) {
+      if (poppedCallRef.current) document.title = baseTitleRef.current;
+      poppedCallRef.current = null;
+      return;
+    }
+    if (poppedCallRef.current === activeCallId) return;
+    if (!poppedCallRef.current) baseTitleRef.current = document.title;
+    poppedCallRef.current = activeCallId;
+    if (activeCallId !== dialer.restoredCallId) playChime();
+  }, [activeCallId, dialer.restoredCallId]);
+  useEffect(() => {
+    if (activeCallId && currentLead?.fullName) document.title = `● Live call: ${currentLead.fullName}`;
+  }, [activeCallId, currentLead?.fullName]);
+  useEffect(() => () => {
+    if (poppedCallRef.current) document.title = baseTitleRef.current;
+  }, []);
+
+  const handleHotCall = async (lead: QueueLead) => {
+    setHotOpen(false);
+    await dialer.manualDial(lead.leadId);
+  };
+  const handleHotOpen = (lead: QueueLead) => {
+    const index = leads.findIndex((l) => l.leadId === lead.leadId);
+    if (index >= 0) setCurrentIndex(index);
+    setHotOpen(false);
+  };
+
+  const dialerOverlays = dialerPage ? (
+    <>
+      <HotLeadsPanel
+        isOpen={hotOpen}
+        onClose={() => setHotOpen(false)}
+        hotLeads={hotLeads}
+        dialer={dialer}
+        onCall={handleHotCall}
+        onOpenLead={dialerMode ? null : handleHotOpen}
+      />
+      <SimulatorPanel dialer={dialer} />
+    </>
+  ) : null;
+  const dialerBar = dialerPage ? (
+    <DialerBar dialer={dialer} hotCount={hotLeads.length} onOpenHot={() => setHotOpen(true)} />
+  ) : null;
 
   useEffect(() => {
     currentLeadIdRef.current = currentLead?.leadId ?? null;
@@ -270,7 +407,7 @@ export function AgentCalls() {
   const handleSelectLead = (index: number) => setCurrentIndex(index);
 
   const handleSkip = async () => {
-    if (!currentLead) return;
+    if (!currentLead || dialer.activeCall) return;
     try {
       await agentCallsApi.skip(agentSlug, currentLead.leadId);
       const newLeads = leads.filter((_, i) => i !== currentIndex);
@@ -326,15 +463,26 @@ export function AgentCalls() {
     try {
       // 1) Save the result, then refresh this lead (next number, cleared
       //    notes). This is what the buttons wait for.
-      await agentCallsApi.logResult({
-        agentSlug,
-        leadId,
-        resultCode,
-        notes: submittedNotes,
-        followUpDate,
-        source: "manual",
-        leadPhoneId: selectedPhoneId ?? undefined,
-      });
+      if (dialer.activeCall && dialer.activeCall.leadId === leadId) {
+        // A dialer call: same rules, and VICIdial is told so the next call comes.
+        const sent = await dialer.sendOutcome({
+          leadId,
+          resultCode,
+          notes: submittedNotes,
+          followUpDate,
+        });
+        if (!sent) return;
+      } else {
+        await agentCallsApi.logResult({
+          agentSlug,
+          leadId,
+          resultCode,
+          notes: submittedNotes,
+          followUpDate,
+          source: "manual",
+          leadPhoneId: selectedPhoneId ?? undefined,
+        });
+      }
       saved = true;
       // Saved: clear the note that was just submitted. This happens before the
       // refresh, so a failed refresh cannot leave it in the box to be sent again.
@@ -530,22 +678,49 @@ export function AgentCalls() {
     );
   }
 
+  // Dialer mode between calls (or while the connected lead is still loading).
+  if (dialerMode && !currentLead) {
+    return (
+      <div className="min-h-full bg-slate-50 dark:bg-gray-950">
+        <CallsHeader leads={leads} currentIndex={currentIndex} onSelectLead={handleSelectLead} onSkip={handleSkip} dialerMode />
+        <main className="space-y-4 px-4 py-4 sm:px-4 sm:py-6">
+          {dialerBar}
+          {dialer.activeCall ? (
+            <p className="py-10 text-center text-sm text-slate-500 dark:text-gray-400">Opening the connected lead…</p>
+          ) : (
+            <DialerWaitingView dialer={dialer} hotCount={hotLeads.length} onOpenHot={() => setHotOpen(true)} />
+          )}
+        </main>
+        {dialerOverlays}
+      </div>
+    );
+  }
+
   const timezoneFilter = (
     <QueueTimezoneFilter value={timezone} onChange={setTimezone} />
   );
 
   if (!currentLead) {
     if (!timezone) {
-      return <EmptyState message="No leads in the queue right now." />;
+      if (!dialerPage) return <EmptyState message="No leads in the queue right now." />;
+      return (
+        <div className="min-h-full space-y-4 bg-slate-50 px-4 py-4 dark:bg-gray-950">
+          {dialerBar}
+          <EmptyState message="No leads in the queue right now." />
+          {dialerOverlays}
+        </div>
+      );
     }
     // Filtered to an empty timezone: keep the filter reachable so the agent
     // can switch back instead of being stranded on a blank page.
     return (
       <div className="min-h-full space-y-3 bg-slate-50 px-4 py-4 sm:py-6 dark:bg-gray-950">
+        {dialerBar}
         <QueuePriorityNotice leads={leads} timezone={timezone}>
           {timezoneFilter}
         </QueuePriorityNotice>
         <EmptyState message={`No ${timezone} leads in the queue right now.`} />
+        {dialerOverlays}
       </div>
     );
   }
@@ -557,12 +732,18 @@ export function AgentCalls() {
         currentIndex={currentIndex}
         onSelectLead={handleSelectLead}
         onSkip={handleSkip}
+        dialerMode={dialerMode}
       />
 
       <main className="space-y-3 px-4 py-4 sm:space-y-4 sm:px-4 sm:py-6">
-        <QueuePriorityNotice leads={leads} timezone={timezone}>
-          {timezoneFilter}
-        </QueuePriorityNotice>
+        {dialerBar}
+        {dialer.activeCall ? (
+          <LiveCallCard dialer={dialer} lead={currentLead} />
+        ) : (
+          <QueuePriorityNotice leads={leads} timezone={timezone}>
+            {timezoneFilter}
+          </QueuePriorityNotice>
+        )}
 
         <HeroCard currentLead={currentLead} />
 
@@ -642,6 +823,8 @@ export function AgentCalls() {
 
         <div className="h-4" />
       </main>
+
+      {dialerOverlays}
 
       <Modal
         isOpen={Boolean(modal)}

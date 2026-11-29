@@ -16,6 +16,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Headset,
   Target,
   Upload,
   UserPlus,
@@ -68,6 +69,11 @@ const AGENT_CHILDREN: NavigationItem[] = [
     icon: Phone,
   },
   {
+    label: "Predictive Dialer",
+    href: "/dialer-calls",
+    icon: Headset,
+  },
+  {
     label: "Call Logs",
     href: "/call-logs",
     icon: History,
@@ -116,6 +122,11 @@ function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
       label: "Calls",
       href: withAgentParams("/calls", user),
       icon: Phone,
+    },
+    {
+      label: "Predictive Dialer",
+      href: withAgentParams("/dialer-calls", user),
+      icon: Headset,
     },
     {
       label: "Call Logs",
@@ -408,6 +419,11 @@ function buildAdminNavigation(
     href: "/call-fraud",
     icon: ShieldAlert,
   },
+  {
+    label: "Dialer",
+    href: "/dialer-admin",
+    icon: Headset,
+  },
 ];
 }
 
@@ -521,6 +537,7 @@ export function findNavigationTrail(
 const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/calls": "Calls",
+  "/dialer-calls": "Predictive Dialer",
   "/call-logs": "Call Logs",
   "/lead-manual-update": "Lead Manual Update",
   "/leads": "Leads",
@@ -541,6 +558,7 @@ const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/monthly-stats-points": "Monthly Stats",
   "/closed-contacts": "Closed Contacts",
   "/call-fraud": "Call Fraud Review",
+  "/dialer-admin": "Predictive Dialer",
   "/currently-hot-leads-svg": "Currently Hot SVG",
   "/currently-hot-leads-95rm": "Currently Hot 95RM",
   "/currently-hot-leads-benton": "Currently Hot Benton",

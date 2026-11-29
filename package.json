@@ -8,6 +8,8 @@
     "dev:staging": "vite --mode staging",
     "build": "tsc -b && vite build",
     "build:staging": "tsc -b && vite build --mode staging",
+    "preview:staging": "vite preview --mode staging --port 4174 --strictPort",
+    "pick": "node scripts/env-run.mjs",
     "preview": "vite preview",
     "test": "node --test \"src/**/*.test.ts\"",
     "lint": "eslint"

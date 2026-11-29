@@ -27,13 +27,29 @@ export function formatNotesEntries(entries: HistoryEntry[]): string {
     .join("\n");
 }
 
+// The predictive dialer's own result codes, in words. They never come from an
+// agent's outcome button: they record what happened on the line.
+const DIALER_RESULT_TEXT: Record<string, string> = {
+  DIALER_CONNECTED: "Connected (outcome not saved yet)",
+  DIALER_ABANDONED: "Answered, no agent free (no penalty)",
+  DIALER_FAILED: "Network failure (no penalty)",
+};
+
+/** "No Answer (dialer, automatic)": which calls the dialer logged by itself. */
+function callResultText(resultCode: string, source: string | null | undefined): string {
+  const text = DIALER_RESULT_TEXT[resultCode] ?? resultCode;
+  if (source === "dialer_auto") return `${text} (dialer, automatic)`;
+  if (source === "dialer") return `${text} (dialer)`;
+  return text;
+}
+
 export function formatCallsEntries(entries: HistoryEntry[]): string {
   return entries
     .map((entry) =>
       [
         formatCallLogDate(entry.calledAt),
         entry.agentName,
-        entry.resultCode,
+        entry.resultCode ? callResultText(entry.resultCode, entry.source) : "",
         // Which number was dialled, once calls start recording it.
         entry.phoneDialled ? formatPhone(entry.phoneDialled) : null,
       ]
