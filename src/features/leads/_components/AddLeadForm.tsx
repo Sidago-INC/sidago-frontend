@@ -126,8 +126,12 @@ export function AddLeadForm() {
     if (!nextErrors.email && repeated.length > 0) {
       nextErrors.email = `Each address can be entered once: ${repeated.join(", ")}`;
     }
-    // An address already on another lead only warns (product decision
-    // 2026-11-29); the list below the field shows which lead has it.
+    // An address already on another lead blocks the save. The server enforces
+    // the same rule; this check stops it before the request is sent.
+    if (!nextErrors.email && emailCheck.conflicts.length > 0) {
+      const names = emailCheck.conflicts.map((c) => c.address).join(", ");
+      nextErrors.email = `Already used by another lead: ${names}. Use the existing lead instead.`;
+    }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -252,8 +256,8 @@ export function AddLeadForm() {
                         >
                           {c.leadName ?? "another lead"}
                         </Link>
-                        {c.companyName ? ` (${c.companyName})` : ""}. You can
-                        still save; check this is not a duplicate lead.
+                        {c.companyName ? ` (${c.companyName})` : ""}. Saving is
+                        blocked; open the existing lead instead.
                       </li>
                     ))}
                   </ul>
