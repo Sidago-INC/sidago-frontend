@@ -126,8 +126,12 @@ export function AddLeadForm() {
     if (!nextErrors.email && repeated.length > 0) {
       nextErrors.email = `Each address can be entered once: ${repeated.join(", ")}`;
     }
-    // An address already on another lead only warns (product decision
-    // 2026-11-29); the list below the field shows which lead has it.
+    // An address already on another lead blocks the save. The server enforces
+    // the same rule; this check stops it before the request is sent.
+    if (!nextErrors.email && emailCheck.conflicts.length > 0) {
+      const names = emailCheck.conflicts.map((c) => c.address).join(", ");
+      nextErrors.email = `Already used by another lead: ${names}. Use the existing lead instead.`;
+    }
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -252,8 +256,8 @@ export function AddLeadForm() {
                         >
                           {c.leadName ?? "another lead"}
                         </Link>
-                        {c.companyName ? ` (${c.companyName})` : ""}. You can
-                        still save; check this is not a duplicate lead.
+                        {c.companyName ? ` (${c.companyName})` : ""}. Saving is
+                        blocked; open the existing lead instead.
                       </li>
                     ))}
                   </ul>
@@ -297,7 +301,12 @@ export function AddLeadForm() {
             <button
               type="button"
               onClick={handleSave}
-              disabled={isSaving}
+              disabled={isSaving || emailCheck.conflicts.length > 0}
+              title={
+                emailCheck.conflicts.length > 0
+                  ? "An email address already belongs to another lead"
+                  : undefined
+              }
               className="inline-flex h-10 cursor-pointer items-center justify-center rounded bg-slate-900 px-4 text-sm font-semibold text-white transition hover:bg-slate-700 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-slate-300 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSaving ? "Saving..." : "Save Lead"}
