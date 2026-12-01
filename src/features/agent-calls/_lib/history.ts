@@ -38,6 +38,7 @@ function normalizeHistoryEntry(entry: unknown): HistoryEntry | null {
     ),
     source: toString(record.source),
     mightyCallId: toNullableString(record.mightyCallId ?? record.mighty_call_id),
+    phoneDialled: toNullableString(record.phoneDialled ?? record.phone_dialled),
   };
 }
 
@@ -75,6 +76,19 @@ function mergeBrandEntries(record: Record<string, unknown>): HistoryEntry[] {
   return entries.sort(
     (a, b) => new Date(b.calledAt).getTime() - new Date(a.calledAt).getTime(),
   );
+}
+
+/**
+ * Newest call first. Entries with an unreadable timestamp sort last rather than
+ * throwing or landing at random. Returns a new array; the input is not mutated.
+ */
+export function sortNewestFirst(entries: HistoryEntry[]): HistoryEntry[] {
+  return [...entries].sort((a, b) => calledAtTime(b) - calledAtTime(a));
+}
+
+function calledAtTime(entry: HistoryEntry): number {
+  const time = Date.parse(entry.calledAt);
+  return Number.isNaN(time) ? 0 : time;
 }
 
 export function getHistoryEntries(

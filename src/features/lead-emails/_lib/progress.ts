@@ -1,9 +1,10 @@
 // Mirrors Sidago-backend src/email/email-stage.ts (BrandEmailProgress). The
-// backend works out "Sent n/3" from the stage; the UI only formats it.
+// backend works out "Sent n/4" from the stage; the UI only formats it.
 //
-//   General: 1st -> 2nd -> 3rd -> finished
+//   General: 1st -> 2nd -> 3rd -> finished (the 4th, final touch) -> 1st
 //   Hot:     send_contract -> resend_contract -> lukewarm -> finished
-// email_status is the stage of the NEXT email; `finished` means none is left.
+// email_status is the stage of the NEXT email. Production's rules: on the
+// General track `finished` is still sendable; on the Hot track it is the end.
 
 export type EmailProgress = {
   workflow: "general" | "hot";
@@ -50,7 +51,11 @@ export function loggedSendMessage(res: {
 }): string {
   const logged = `Logged ${emailStageLabel(res.previousStatus)}`;
   const count = res.progress ? ` (${progressLabel(res.progress)})` : "";
-  if (res.emailStatus === "finished") return `${logged} · sequence finished${count}`;
+  if (res.emailStatus === "finished") {
+    return res.progress?.workflow === "general"
+      ? `${logged} · next: final email${count}`
+      : `${logged} · sequence finished${count}`;
+  }
   if (res.emailStatus && res.emailStatus === res.previousStatus) {
     // A resend to the next verified address does not move the stage.
     return `${logged} again · stage unchanged${count}`;

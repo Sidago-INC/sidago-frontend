@@ -1,4 +1,5 @@
 import {
+  Headset,
   History,
   Phone,
   RefreshCw,
@@ -31,10 +32,7 @@ export function normalizeBrandCode(
   const normalized = value?.trim().toLowerCase();
   if (!normalized) return null;
   if (normalized === "rm95") return "95rm";
-  if (normalized === "svg" || normalized === "benton" || normalized === "95rm") {
-    return normalized;
-  }
-  return null;
+  return normalized;
 }
 
 export function resolveAgentSlugForBrand(
@@ -68,6 +66,8 @@ const AGENT_PAGE_CONFIG: Record<
   { label: string; path: string; icon: LucideIcon }
 > = {
   calls: { label: "Calls", path: "/calls", icon: Phone },
+  // Listed only when the server includes it (agents with a dialer account).
+  "dialer-calls": { label: "Predictive Dialer", path: "/dialer-calls", icon: Headset },
   "call-logs": { label: "Call Logs", path: "/call-logs", icon: History },
   "lead-manual-update": {
     label: "Lead Manual Update",
@@ -158,16 +158,18 @@ export function findNavAgentWithBrand(
 /** Map API brandCode → Lead Manual Update campaign label. */
 export function brandCodeToCampaignLabel(
   brandCode: string | null | undefined,
+  brandName?: string | null,
 ): string | null {
   const code = normalizeBrandCode(brandCode);
   if (code === "svg") return "SVG";
   if (code === "benton") return "Benton";
   if (code === "95rm") return "95RM";
-  return null;
+  return brandName?.trim() || null;
 }
 
 export const ADMIN_AGENT_ROUTE_PATHS = [
   "/calls",
+  "/dialer-calls",
   "/call-logs",
   "/lead-manual-update",
   "/sms",

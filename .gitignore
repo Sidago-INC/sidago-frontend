@@ -23,6 +23,7 @@ dist-ssr
 *.sln
 *.sw?
 config.bat
+.env.staging
 .env.*.local
 branch_structure.json
 temp_auto_push.bat

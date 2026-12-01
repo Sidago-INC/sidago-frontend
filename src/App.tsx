@@ -27,6 +27,7 @@ import { AddCompanyForm } from "@/features/companies/_components/AddCompanyForm"
 import { AdditionalContactsForm } from "@/features/additional-contacts/_components/AdditionalContactsForm";
 import { Level2Update } from "@/features/level-2-update/_components/Level2Update";
 import { Level2History } from "@/features/level-2-history/_components/Level2History";
+import { DelistedLeads } from "@/features/delisted-leads/_components/DelistedLeads";
 import { FixLeads } from "@/features/fix-leads/_components/FixLeads";
 import { FixLeadEditForm } from "@/features/fix-leads/_components/FixLeadEditForm";
 import { LeadsStats } from "@/features/leads-stats/_components/LeadsStats";
@@ -35,6 +36,7 @@ import { EmailBlocklistDirectory } from "@/features/email-blocklist-directory/_c
 import { DeadMissingEmail } from "@/features/dead-missing-email/_components/DeadMissingEmail";
 import { ClosedContacts } from "@/features/backoffice-closed-contacts/_components/ClosedContacts";
 import { CallFraud } from "@/features/call-fraud/CallFraud";
+import { DialerAdmin } from "@/features/dialer-admin/DialerAdmin";
 
 // SMS / Email pages
 import SmsPage from "@/pages/SmsPage";
@@ -43,16 +45,21 @@ import { AgentSms } from "@/features/agent-sms/_components/AgentSms";
 import { AgentEmail } from "@/features/agent-email/_components/AgentEmail";
 
 // Backoffice reports
+import { BrandManagement } from "@/features/brand-management/_components/BrandManagement";
 import { CurrentlyHotSvg } from "@/features/backoffice-currently-hot/_components/CurrentlyHotSvg";
+import { CurrentlyHotBrand } from "@/features/backoffice-currently-hot/_components/CurrentlyHotBrand";
 import { CurrentlyHot95rm } from "@/features/backoffice-currently-hot/_components/CurrentlyHot95rm";
 import { CurrentlyHotBenton } from "@/features/backoffice-currently-hot/_components/CurrentlyHotBenton";
 import { RecentInterestSvg } from "@/features/backoffice-recent-interest/_components/RecentInterestSvg";
+import { RecentInterestBrand } from "@/features/backoffice-recent-interest/_components/RecentInterestBrand";
 import { RecentInterest95rm } from "@/features/backoffice-recent-interest/_components/RecentInterest95rm";
 import { RecentInterestBenton } from "@/features/backoffice-recent-interest/_components/RecentInterestBenton";
 import { EverBeenHotSvg } from "@/features/backoffice-ever-been-hot/_components/EverBeenHotSvg";
+import { EverBeenHotBrand } from "@/features/backoffice-ever-been-hot/_components/EverBeenHotBrand";
 import { EverBeenHot95rm } from "@/features/backoffice-ever-been-hot/_components/EverBeenHot95rm";
 import { EverBeenHotBenton } from "@/features/backoffice-ever-been-hot/_components/EverBeenHotBenton";
 import { UnassignedHotSvg } from "@/features/backoffice-unassigned-hot/_components/UnassignedHotSvg";
+import { UnassignedHotBrand } from "@/features/backoffice-unassigned-hot/_components/UnassignedHotBrand";
 import { UnassignedHot95rm } from "@/features/backoffice-unassigned-hot/_components/UnassignedHot95rm";
 import { UnassignedHotBenton } from "@/features/backoffice-unassigned-hot/_components/UnassignedHotBenton";
 
@@ -79,6 +86,8 @@ export default function App() {
                 {/* Protected routes — AuthLayout includes PrivateRoute */}
                 <Route path="/dashboard" element={<P><DashboardSwitch /></P>} />
                 <Route path="/calls" element={<P><AgentCalls /></P>} />
+                {/* Staging: the Calls page with predictive dialing switched on. */}
+                <Route path="/dialer-calls" element={<P><AgentCalls dialerPage /></P>} />
                 <Route path="/call-logs" element={<P><AgentCallLogs /></P>} />
 
                 {/* Leads */}
@@ -111,6 +120,7 @@ export default function App() {
                 {/* Admin / Level 2 */}
                 <Route path="/level-2-update" element={<P><Level2Update /></P>} />
                 <Route path="/level-2-history" element={<P><Level2History /></P>} />
+                <Route path="/delisted-leads" element={<P><DelistedLeads /></P>} />
                 <Route path="/fix-leads" element={<P><FixLeads /></P>} />
                 <Route path="/fix-leads/:leadId" element={<P><FixLeadEditForm /></P>} />
                 <Route path="/leads-stats" element={<P><LeadsStats /></P>} />
@@ -122,26 +132,34 @@ export default function App() {
 
                 {/* Call Fraud (admin only) */}
                 <Route path="/call-fraud" element={<P><CallFraud /></P>} />
+                <Route path="/dialer-admin" element={<P><DialerAdmin /></P>} />
 
                 {/* Currently Hot */}
                 <Route path="/currently-hot-leads-svg" element={<P><CurrentlyHotSvg /></P>} />
                 <Route path="/currently-hot-leads-95rm" element={<P><CurrentlyHot95rm /></P>} />
                 <Route path="/currently-hot-leads-benton" element={<P><CurrentlyHotBenton /></P>} />
+                <Route path="/currently-hot-leads/:brandCode" element={<P><CurrentlyHotBrand /></P>} />
 
                 {/* Recent Interest */}
                 <Route path="/recent-interest-svg" element={<P><RecentInterestSvg /></P>} />
                 <Route path="/recent-interest-95rm" element={<P><RecentInterest95rm /></P>} />
                 <Route path="/recent-interest-benton" element={<P><RecentInterestBenton /></P>} />
+                <Route path="/recent-interest/:brandCode" element={<P><RecentInterestBrand /></P>} />
 
                 {/* Ever Been Hot */}
                 <Route path="/ever-been-hot-svg" element={<P><EverBeenHotSvg /></P>} />
                 <Route path="/ever-been-hot-95rm" element={<P><EverBeenHot95rm /></P>} />
                 <Route path="/ever-been-hot-benton" element={<P><EverBeenHotBenton /></P>} />
+                <Route path="/ever-been-hot/:brandCode" element={<P><EverBeenHotBrand /></P>} />
 
                 {/* Unassigned Hot */}
                 <Route path="/unassigned-hot-leads-svg" element={<P><UnassignedHotSvg /></P>} />
                 <Route path="/unassigned-hot-leads-95rm" element={<P><UnassignedHot95rm /></P>} />
                 <Route path="/unassigned-hot-leads-benton" element={<P><UnassignedHotBenton /></P>} />
+                <Route path="/unassigned-hot-leads/:brandCode" element={<P><UnassignedHotBrand /></P>} />
+
+                {/* Super Owner */}
+                <Route path="/brand-management" element={<P><BrandManagement /></P>} />
 
                 {/* Fallback */}
                 <Route path="/403" element={<Forbidden />} />

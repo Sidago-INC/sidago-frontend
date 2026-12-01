@@ -1,4 +1,5 @@
 import {
+  Ban,
   BarChart2,
   Building2,
   Clock,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Headset,
   Target,
   Upload,
   UserPlus,
@@ -28,6 +30,8 @@ import {
   flattenUniqueAgents,
   type BrandWithAgents,
 } from "./navigation-agents";
+
+export const BRAND_MANAGEMENT_PATH = "/brand-management";
 
 export type UserRole = "agent" | "admin" | "backoffice";
 
@@ -45,6 +49,14 @@ export type NavigationItem = {
    * its own window for exactly this reason.
    */
   openInNewTab?: boolean;
+};
+
+export type NavigationOptions = {
+  // Brands added after svg, 95rm and benton.
+  extraBrands?: { code: string; displayName: string }[];
+  isSuperOwner?: boolean;
+  /** The signed-in agent has a predictive-dialer account (pilot). */
+  agentHasDialer?: boolean;
 };
 
 export type NavigationUserContext = {
@@ -71,6 +83,11 @@ const AGENT_CHILDREN: NavigationItem[] = [
   },
 ];
 
+/** The slug the per-agent pages use for this user (same rule as the menu links). */
+export function agentSlugOf(user: { id?: string; name?: string }) {
+  return slugifyAgentName(user.name || user.id || "agent");
+}
+
 function slugifyAgentName(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
 }
@@ -88,7 +105,10 @@ function withAgentParams(href: string, agent: { id?: string; name?: string }) {
   return `${href}?agent=${agentSlug}&agentId=${agentId}`;
 }
 
-function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
+function buildAgentNavigation(
+  user?: NavigationUserContext,
+  options?: NavigationOptions,
+): NavigationItem[] {
   if (!user) {
     return agentNavigation;
   }
@@ -109,6 +129,15 @@ function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
       href: withAgentParams("/calls", user),
       icon: Phone,
     },
+    ...(options?.agentHasDialer
+      ? [
+          {
+            label: "Predictive Dialer",
+            href: withAgentParams("/dialer-calls", user),
+            icon: Headset,
+          },
+        ]
+      : []),
     {
       label: "Call Logs",
       href: withAgentParams("/call-logs", user),
@@ -195,7 +224,22 @@ function buildEmailNavSection(agents: BrandWithAgents["agents"]): NavigationItem
   };
 }
 
-function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationItem[] {
+function extraBrandItems(
+  brands: NavigationOptions["extraBrands"],
+  basePath: string,
+  icon: LucideIcon,
+): NavigationItem[] {
+  return (brands ?? []).map((brand) => ({
+    label: brand.displayName,
+    href: `${basePath}/${brand.code}`,
+    icon,
+  }));
+}
+
+function buildAdminNavigation(
+  brandsWithAgents?: BrandWithAgents[],
+  options?: NavigationOptions,
+): NavigationItem[] {
   const uniqueAgents = brandsWithAgents
     ? flattenUniqueAgents(brandsWithAgents)
     : [];
@@ -207,6 +251,9 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
     icon: LayoutDashboard,
   },
   ...(brandsWithAgents ? [buildAgentsNavSection(brandsWithAgents)] : []),
+  ...(options?.isSuperOwner
+    ? [{ label: "Brand Management", href: BRAND_MANAGEMENT_PATH, icon: Building2 }]
+    : []),
   {
     label: "Level 2",
     icon: Package,
@@ -220,6 +267,11 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
         label: "History",
         href: "/level-2-history",
         icon: History,
+      },
+      {
+        label: "Delisted Leads",
+        href: "/delisted-leads",
+        icon: Ban,
       },
     ],
   },
@@ -301,6 +353,7 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
             href: "/currently-hot-leads-benton",
             icon: Flame,
           },
+          ...extraBrandItems(options?.extraBrands, "/currently-hot-leads", Flame),
         ],
       },
       {
@@ -322,6 +375,7 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
             href: "/recent-interest-benton",
             icon: Clock,
           },
+          ...extraBrandItems(options?.extraBrands, "/recent-interest", Clock),
         ],
       },
       {
@@ -343,6 +397,7 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
             href: "/ever-been-hot-benton",
             icon: RotateCcw,
           },
+          ...extraBrandItems(options?.extraBrands, "/ever-been-hot", RotateCcw),
         ],
       },
       {
@@ -364,6 +419,7 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
             href: "/unassigned-hot-leads-benton",
             icon: Flame,
           },
+          ...extraBrandItems(options?.extraBrands, "/unassigned-hot-leads", Flame),
         ],
       },
       {
@@ -378,6 +434,11 @@ function buildAdminNavigation(brandsWithAgents?: BrandWithAgents[]): NavigationI
     href: "/call-fraud",
     icon: ShieldAlert,
   },
+  {
+    label: "Dialer",
+    href: "/dialer-admin",
+    icon: Headset,
+  },
 ];
 }
 
@@ -385,9 +446,12 @@ export const adminOnlyNavigation: NavigationItem[] = buildAdminNavigation();
 
 export function buildBackofficeNavigation(
   brandsWithAgents?: BrandWithAgents[],
+  options?: NavigationOptions,
 ): NavigationItem[] {
   return cloneNavigationItems(
-    buildAdminNavigation(brandsWithAgents).filter((item) => item.label !== "Agents"),
+    buildAdminNavigation(brandsWithAgents, {
+      extraBrands: options?.extraBrands,
+    }).filter((item) => item.label !== "Agents"),
   );
 }
 
@@ -488,6 +552,7 @@ export function findNavigationTrail(
 const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/calls": "Calls",
+  "/dialer-calls": "Predictive Dialer",
   "/call-logs": "Call Logs",
   "/lead-manual-update": "Lead Manual Update",
   "/leads": "Leads",
@@ -502,12 +567,14 @@ const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/dead-missing-email": "Dead / Missing Email",
   "/level-2-update": "Level 2 Update",
   "/level-2-history": "Level 2 History",
+  "/delisted-leads": "Delisted Leads",
   "/fix-leads": "Fix Leads",
   "/leads-stats": "Leads Stats",
   "/additional-contacts": "Additional Contacts",
   "/monthly-stats-points": "Monthly Stats",
   "/closed-contacts": "Closed Contacts",
   "/call-fraud": "Call Fraud Review",
+  "/dialer-admin": "Predictive Dialer",
   "/currently-hot-leads-svg": "Currently Hot SVG",
   "/currently-hot-leads-95rm": "Currently Hot 95RM",
   "/currently-hot-leads-benton": "Currently Hot Benton",
@@ -566,6 +633,7 @@ export function getRouteBreadcrumbFallback(pathname: string) {
 export const getNavigationsForRole = (
   roleOrUser?: string | NavigationUserContext,
   brandsWithAgents?: BrandWithAgents[],
+  options?: NavigationOptions,
 ): NavigationItem[] => {
   if (!roleOrUser) {
     return [];
@@ -573,24 +641,24 @@ export const getNavigationsForRole = (
 
   if (typeof roleOrUser === "string") {
     if (roleOrUser === "admin") {
-      return buildAdminNavigation(brandsWithAgents);
+      return buildAdminNavigation(brandsWithAgents, options);
     }
     if (roleOrUser === "backoffice") {
-      return buildBackofficeNavigation(brandsWithAgents);
+      return buildBackofficeNavigation(brandsWithAgents, options);
     }
     return navigationByRole[roleOrUser as UserRole] ?? [];
   }
 
   if (roleOrUser.role === "agent") {
-    return buildAgentNavigation(roleOrUser);
+    return buildAgentNavigation(roleOrUser, options);
   }
 
   if (roleOrUser.role === "admin") {
-    return buildAdminNavigation(brandsWithAgents);
+    return buildAdminNavigation(brandsWithAgents, options);
   }
 
   if (roleOrUser.role === "backoffice") {
-    return buildBackofficeNavigation(brandsWithAgents);
+    return buildBackofficeNavigation(brandsWithAgents, options);
   }
 
   return navigationByRole[roleOrUser.role] ?? [];

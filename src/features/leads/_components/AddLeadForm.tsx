@@ -4,19 +4,22 @@ import {
   Card,
   CardContent,
   EmailListField,
-  PhoneInputField,
+  PhoneListField,
   Select,
   TextInput,
   Textarea,
+  type PhoneEntry,
 } from "@/components/ui";
 import { createLead } from "../_lib/hooks";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { validateForm } from "@/lib/validation";
 import {
   leadCreateValidationSchema,
+  validatePhonesList,
   type LeadCreateFormValues,
 } from "@/lib/validation/lead-create";
 import { useCompanyIdSelectSource } from "@/features/companies/_lib/hooks";
+import { announceNumberChecks } from "@/features/lead-phones/_lib/verification";
 import { Link, useNavigate } from "react-router-dom";
 import {
   repeatedAddresses,
@@ -50,6 +53,9 @@ const companySelectOptionsClass =
 export function AddLeadForm() {
   const navigate = useNavigate();
   const [form, setForm] = useState<LeadCreateFormValues>(blankForm);
+  const [phones, setPhones] = useState<PhoneEntry[]>([
+    { phone: "", phoneExtension: "" },
+  ]);
   const [errors, setErrors] = useState<
     Partial<Record<keyof LeadCreateFormValues, string>>
   >({});
@@ -60,17 +66,27 @@ export function AddLeadForm() {
   const emailCheck = useEmailAvailability(form.email);
   const repeated = repeatedAddresses(form.email);
 
+  const normalizedPhones = useMemo(
+    () =>
+      phones.map((p) => ({
+        phone: p.phone.trim(),
+        phoneExtension: p.phoneExtension.trim(),
+      })),
+    [phones],
+  );
+
   const normalizedForm = useMemo(
     () => ({
       companyId: form.companyId,
       fullName: form.fullName.trim(),
-      phone: form.phone.trim(),
-      phoneExtension: form.phoneExtension.trim(),
+      phone: normalizedPhones[0]?.phone ?? form.phone.trim(),
+      phoneExtension:
+        normalizedPhones[0]?.phoneExtension ?? form.phoneExtension.trim(),
       email: form.email.trim(),
       role: form.role.trim(),
       otherContacts: form.otherContacts.trim(),
     }),
-    [form],
+    [form, normalizedPhones],
   );
 
   const updateField = (field: keyof LeadCreateFormValues, value: string) => {
@@ -78,21 +94,40 @@ export function AddLeadForm() {
     setErrors((current) => ({ ...current, [field]: undefined }));
   };
 
+  const updatePhones = (newPhones: PhoneEntry[]) => {
+    setPhones(newPhones);
+    const primaryPhone = newPhones[0]?.phone ?? "";
+    const primaryExt = newPhones[0]?.phoneExtension ?? "";
+    setForm((current) => ({
+      ...current,
+      phone: primaryPhone,
+      phoneExtension: primaryExt,
+    }));
+    setErrors((current) => ({
+      ...current,
+      phone: undefined,
+      phoneExtension: undefined,
+    }));
+  };
+
   const handleClear = () => {
     setForm(blankForm);
+    setPhones([{ phone: "", phoneExtension: "" }]);
     setErrors({});
   };
 
   const handleSave = async () => {
     const nextErrors = validateForm(normalizedForm, leadCreateValidationSchema);
+    const phonesError = validatePhonesList(normalizedPhones);
+    if (phonesError && !nextErrors.phone) {
+      nextErrors.phone = phonesError;
+    }
 
     if (!nextErrors.email && repeated.length > 0) {
       nextErrors.email = `Each address can be entered once: ${repeated.join(", ")}`;
     }
-    if (!nextErrors.email && emailCheck.conflicts.length > 0) {
-      nextErrors.email =
-        "This email address already belongs to another lead (see below).";
-    }
+    // An address already on another lead only warns (product decision
+    // 2026-11-29); the list below the field shows which lead has it.
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -105,14 +140,17 @@ export function AddLeadForm() {
         fullName: normalizedForm.fullName,
         phone: normalizedForm.phone,
         phoneExtension: normalizedForm.phoneExtension,
+        phones: normalizedPhones.filter((p) => p.phone !== ""),
         email: normalizedForm.email,
         role: normalizedForm.role,
         otherContacts: normalizedForm.otherContacts || undefined,
       });
 
       setForm(blankForm);
+      setPhones([{ phone: "", phoneExtension: "" }]);
       setErrors({});
       showSuccessToast(`Lead "${response.fullName}" saved.`);
+      announceNumberChecks(response.numberChecks);
       navigate(`/leads?lead=${encodeURIComponent(response.id)}`);
     } catch (err) {
       // The backend re-checks every address against every lead; show its
@@ -184,20 +222,14 @@ export function AddLeadForm() {
                 className={inputClassName}
                 wrapperClassName="md:col-span-2"
               />
-              <PhoneInputField
-                value={form.phone}
-                onChange={(value) => updateField("phone", value)}
-                error={errors.phone}
-              />
-              <TextInput
-                label="Phone Extension (optional)"
-                value={form.phoneExtension}
-                onChange={(event) =>
-                  updateField("phoneExtension", event.target.value)
-                }
-                error={errors.phoneExtension}
-                className={inputClassName}
-              />
+              <div className="md:col-span-2">
+                <PhoneListField
+                  values={phones}
+                  onChange={updatePhones}
+                  error={errors.phone}
+                  required
+                />
+              </div>
               <div>
                 <EmailListField
                   value={form.email}
@@ -207,8 +239,8 @@ export function AddLeadForm() {
                 />
                 {emailCheck.conflicts.length > 0 ? (
                   <ul
-                    role="alert"
-                    className="mt-2 space-y-1 rounded border border-rose-200 bg-rose-50 p-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-900/20 dark:text-rose-300"
+                    role="status"
+                    className="mt-2 space-y-1 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
                   >
                     {emailCheck.conflicts.map((c) => (
                       <li key={`${c.address}-${c.leadId}`}>
@@ -220,8 +252,8 @@ export function AddLeadForm() {
                         >
                           {c.leadName ?? "another lead"}
                         </Link>
-                        {c.companyName ? ` (${c.companyName})` : ""}. The
-                        same address cannot be on two leads.
+                        {c.companyName ? ` (${c.companyName})` : ""}. You can
+                        still save; check this is not a duplicate lead.
                       </li>
                     ))}
                   </ul>

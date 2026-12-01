@@ -12,6 +12,7 @@ import {
   TextInput,
   TimezoneBadge,
 } from "@/components/ui";
+import { useExtraBrands } from "@/hooks/useBrandCatalog";
 import { OutcomeButton } from "@/features/agent-calls/_components/OutcomeButton";
 import { EmailRecipientsCard } from "@/features/lead-emails/_components/EmailRecipientsCard";
 import { LeadEmailsCard } from "@/features/lead-emails/_components/LeadEmailsCard";
@@ -26,6 +27,7 @@ import {
   leadTypeOptions,
 } from "@/features/backoffice-closed-contacts/_lib/data";
 import { getLeadDrawerTitle } from "@/features/backoffice-shared/constants";
+import { formatPhone } from "@/features/lead-phones/_lib/format";
 import {
   Ban,
   Check,
@@ -207,6 +209,13 @@ export function AgentEmailDrawer({
   onEmailLogged,
 }: AgentEmailDrawerProps) {
   const [copied, setCopied] = useState(false);
+  const extraBrands = useExtraBrands();
+  const extraBrandName = extraBrands.find(
+    (brand) => brand.code === row?.brandCode,
+  )?.displayName;
+  const leadTypeLabel = extraBrandName
+    ? `Lead Type ${extraBrandName}`
+    : "Lead Type Benton";
   const [callBackDateError, setCallBackDateError] = useState<string>();
 
   useEffect(() => {
@@ -263,11 +272,11 @@ export function AgentEmailDrawer({
       ["Lead", row.lead],
       ["Company Name", row.companyName],
       ["Full Name", row.fullName],
-      ["Phone", row.phone],
+      ["Phone", formatPhone(row.phone)],
       ["Email", row.email],
       ["Time zone", row.timezone],
       ["Contact Type", row.contactType],
-      ["Lead Type Benton", row.bentonLeadType],
+      [leadTypeLabel, row.bentonLeadType],
       ["Email To Be Sent", formatEmailStatusLabel(row.emailToBeSent) || row.emailToBeSent],
       ["History", row.history],
       ["Check To Log", row.checkToLog ? "Yes" : "No"],
@@ -413,7 +422,7 @@ export function AgentEmailDrawer({
             </EditableField>
             <EditableField label="Phone">
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
-                {row.phone || "—"}
+                {formatPhone(row.phone) || "—"}
               </span>
             </EditableField>
             <EditableField label="Email" align="stack">
@@ -451,7 +460,7 @@ export function AgentEmailDrawer({
                 {row.contactType || "—"}
               </span>
             </EditableField>
-            <EditableField label="Lead Type Benton">
+            <EditableField label={leadTypeLabel}>
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-100">
                 {row.bentonLeadType || "—"}
               </span>
