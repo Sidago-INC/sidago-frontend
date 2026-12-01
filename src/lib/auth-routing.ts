@@ -18,7 +18,11 @@ const EXTRA_BRAND_REPORT_ROUTES = [
   "/unassigned-hot-leads",
 ];
 
-const agentRoutes = new Set(flattenNavigationHrefs(agentNavigation));
+const agentRoutes = new Set([
+  ...flattenNavigationHrefs(agentNavigation),
+  // The menu link is shown only to agents with a dialer account (AuthProvider).
+  "/dialer-calls",
+]);
 
 const backofficeRoutes = new Set([
   ...flattenNavigationHrefs(backofficeNavigation),

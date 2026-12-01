@@ -17,6 +17,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Headset,
   Target,
   Upload,
   UserPlus,
@@ -54,6 +55,8 @@ export type NavigationOptions = {
   // Brands added after svg, 95rm and benton.
   extraBrands?: { code: string; displayName: string }[];
   isSuperOwner?: boolean;
+  /** The signed-in agent has a predictive-dialer account (pilot). */
+  agentHasDialer?: boolean;
 };
 
 export type NavigationUserContext = {
@@ -80,6 +83,11 @@ const AGENT_CHILDREN: NavigationItem[] = [
   },
 ];
 
+/** The slug the per-agent pages use for this user (same rule as the menu links). */
+export function agentSlugOf(user: { id?: string; name?: string }) {
+  return slugifyAgentName(user.name || user.id || "agent");
+}
+
 function slugifyAgentName(value: string) {
   return value.trim().toLowerCase().replace(/\s+/g, "-");
 }
@@ -97,7 +105,10 @@ function withAgentParams(href: string, agent: { id?: string; name?: string }) {
   return `${href}?agent=${agentSlug}&agentId=${agentId}`;
 }
 
-function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
+function buildAgentNavigation(
+  user?: NavigationUserContext,
+  options?: NavigationOptions,
+): NavigationItem[] {
   if (!user) {
     return agentNavigation;
   }
@@ -118,6 +129,15 @@ function buildAgentNavigation(user?: NavigationUserContext): NavigationItem[] {
       href: withAgentParams("/calls", user),
       icon: Phone,
     },
+    ...(options?.agentHasDialer
+      ? [
+          {
+            label: "Predictive Dialer",
+            href: withAgentParams("/dialer-calls", user),
+            icon: Headset,
+          },
+        ]
+      : []),
     {
       label: "Call Logs",
       href: withAgentParams("/call-logs", user),
@@ -414,6 +434,11 @@ function buildAdminNavigation(
     href: "/call-fraud",
     icon: ShieldAlert,
   },
+  {
+    label: "Dialer",
+    href: "/dialer-admin",
+    icon: Headset,
+  },
 ];
 }
 
@@ -527,6 +552,7 @@ export function findNavigationTrail(
 const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/dashboard": "Dashboard",
   "/calls": "Calls",
+  "/dialer-calls": "Predictive Dialer",
   "/call-logs": "Call Logs",
   "/lead-manual-update": "Lead Manual Update",
   "/leads": "Leads",
@@ -548,6 +574,7 @@ const ROUTE_LABEL_FALLBACKS: Record<string, string> = {
   "/monthly-stats-points": "Monthly Stats",
   "/closed-contacts": "Closed Contacts",
   "/call-fraud": "Call Fraud Review",
+  "/dialer-admin": "Predictive Dialer",
   "/currently-hot-leads-svg": "Currently Hot SVG",
   "/currently-hot-leads-95rm": "Currently Hot 95RM",
   "/currently-hot-leads-benton": "Currently Hot Benton",
@@ -623,7 +650,7 @@ export const getNavigationsForRole = (
   }
 
   if (roleOrUser.role === "agent") {
-    return buildAgentNavigation(roleOrUser);
+    return buildAgentNavigation(roleOrUser, options);
   }
 
   if (roleOrUser.role === "admin") {

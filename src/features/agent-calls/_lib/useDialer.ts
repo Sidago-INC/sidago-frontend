@@ -1,0 +1,389 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Socket } from "socket.io-client";
+import { createAuthedSocket } from "@/lib/socket";
+import { tokenService } from "@/lib/token";
+import {
+  dialerApi,
+  type ActiveCall,
+  type AgentScreenLogin,
+  type DialerActivity,
+  type DialerMode,
+  type DialerStatus,
+  type SimulatorStatus,
+} from "./dialerApi";
+import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
+
+const HEARTBEAT_MS = 30_000;
+const ACTIVITY_MS = 5_000;
+const AUTO_RUN_MS = 4_000;
+
+// What the simulator's "run calls automatically" plays out, roughly like a real
+// cold-calling list: most calls ring out, some reach a machine, a few connect.
+const AUTO_MIX: Array<{ pick: SimulatorStatus | "ANSWER"; weight: number }> = [
+  { pick: "NA", weight: 50 },
+  { pick: "AL", weight: 15 },
+  { pick: "ANSWER", weight: 13 },
+  { pick: "B", weight: 8 },
+  { pick: "DC", weight: 5 },
+  { pick: "AA", weight: 4 },
+  { pick: "DROP", weight: 3 },
+  { pick: "PDROP", weight: 2 },
+];
+
+function pickAuto(): SimulatorStatus | "ANSWER" {
+  let r = Math.random() * AUTO_MIX.reduce((n, m) => n + m.weight, 0);
+  for (const m of AUTO_MIX) {
+    r -= m.weight;
+    if (r <= 0) return m.pick;
+  }
+  return "NA";
+}
+
+function errMessage(err: unknown): string {
+  if (err && typeof err === "object" && "message" in err) {
+    const m = (err as { message: string | string[] }).message;
+    return Array.isArray(m) ? m.join(", ") : m;
+  }
+  return "Something went wrong.";
+}
+
+/**
+ * The agent's predictive-dialing session on the Calls page.
+ *
+ * VICIdial does the dialing; this hook keeps the page in step with it: it
+ * opens/closes the session, keeps a heartbeat (a closed tab ends the session),
+ * listens on the private `dialer` socket for the screen pop — the moment a
+ * person answers, `activeCall` names the lead to show — and polls `activity`
+ * (what is in the dialer, why, and the calls logged automatically). Every
+ * action leaves a plain-language `notice` saying what happened and what next.
+ */
+export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
+  // Off: the hook never asks the server, so the page shows no dialer at all.
+  const hookEnabled = opts.enabled !== false;
+  const [mode, setMode] = useState<DialerMode>("off");
+  const [enabled, setEnabled] = useState(false);
+  const [canManage, setCanManage] = useState(false);
+  const [brand, setBrand] = useState("");
+  const [status, setStatus] = useState<DialerStatus | "idle">("idle");
+  const [agentScreen, setAgentScreen] = useState<AgentScreenLogin | null>(null);
+  const [activeCall, setActiveCall] = useState<ActiveCall | null>(null);
+  // The call restored after a page refresh (no chime for that one).
+  const [restoredCallId, setRestoredCallId] = useState<string | null>(null);
+  const [activity, setActivity] = useState<DialerActivity | null>(null);
+  const [autoRun, setAutoRun] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const socketRef = useRef<Socket | null>(null);
+
+  const sessionOpen = status !== "idle" && status !== "ended";
+  const available = mode !== "off" && enabled;
+  const isSimulator = mode === "simulator";
+  const waiting = activity ? activity.queue.length : null;
+
+  // Initial state (also restores an open session — and a live call — after a reload).
+  useEffect(() => {
+    if (!hookEnabled) return;
+    let cancelled = false;
+    dialerApi
+      .state(agentSlug)
+      .then((s) => {
+        if (cancelled) return;
+        setMode(s.mode);
+        setEnabled(s.enabled);
+        setCanManage(Boolean(s.canManage));
+        setBrand(s.brand);
+        setStatus(s.session ? s.session.status : "idle");
+        if (s.activeCall) {
+          setActiveCall(s.activeCall);
+          setRestoredCallId(s.activeCall.callId);
+          setNotice("You have a live call waiting for its outcome. Pick one below when you finish.");
+        }
+      })
+      .catch(() => {
+        // Dialer unavailable for this user: the page works exactly as before.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [agentSlug, hookEnabled]);
+
+  // Private socket while a session is open. The agentSlug lets an admin who is
+  // working this agent's page receive the agent's screen pop too.
+  useEffect(() => {
+    if (!sessionOpen) return;
+    const socket = createAuthedSocket("/dialer", () => tokenService.getAccessToken(), { agentSlug });
+    socketRef.current = socket;
+    socket.on("dialer:call-connected", (payload: ActiveCall) => {
+      setActiveCall(payload);
+      setStatus("on_call");
+    });
+    socket.on("dialer:agent-state", (payload: { status: DialerStatus | null }) => {
+      if (payload.status) setStatus(payload.status);
+      if (payload.status === "ended") setAgentScreen(null);
+    });
+    socket.on("dialer:error", (payload: { error: string }) => setError(payload.error));
+    socket.connect();
+    return () => {
+      socket.removeAllListeners();
+      socket.disconnect();
+      socketRef.current = null;
+    };
+  }, [sessionOpen, agentSlug]);
+
+  // Heartbeat: if the tab closes, the server ends the session within minutes.
+  useEffect(() => {
+    if (!sessionOpen) return;
+    const id = setInterval(() => {
+      dialerApi.heartbeat(agentSlug).catch(() => undefined);
+    }, HEARTBEAT_MS);
+    return () => clearInterval(id);
+  }, [sessionOpen, agentSlug]);
+
+  const refreshActivity = useCallback(async () => {
+    try {
+      const a = await dialerApi.activity(agentSlug);
+      setActivity(a);
+      return a;
+    } catch {
+      return null;
+    }
+  }, [agentSlug]);
+
+  // What is in the dialer, refreshed while dialing.
+  useEffect(() => {
+    if (!sessionOpen) {
+      setActivity(null);
+      return;
+    }
+    void refreshActivity();
+    const id = setInterval(() => void refreshActivity(), ACTIVITY_MS);
+    return () => clearInterval(id);
+  }, [sessionOpen, refreshActivity]);
+
+  const run = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | null> => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      return await fn();
+    } catch (err) {
+      setError(errMessage(err));
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  // Show a connected call straight from the HTTP reply; the socket event that
+  // follows carries the same call and changes nothing.
+  const showConnected = useCallback((call: ActiveCall | null | undefined) => {
+    if (!call) return;
+    setActiveCall(call);
+    setStatus("on_call");
+  }, []);
+
+  const start = useCallback(
+    () =>
+      run(async () => {
+        const res = await dialerApi.start(agentSlug);
+        setMode(res.mode);
+        setAgentScreen(res.agentScreen);
+        setStatus(res.session?.status ?? "ready");
+        await refreshActivity();
+        setNotice(
+          res.mode === "simulator"
+            ? 'Dialing started. On staging nothing rings by itself: use the simulator panel (bottom right), e.g. "Run calls automatically".'
+            : "Dialing started. When someone answers, their details open here and you hear a chime.",
+        );
+      }),
+    [agentSlug, run, refreshActivity],
+  );
+  const pause = useCallback(
+    () =>
+      run(async () => {
+        await dialerApi.pause(agentSlug);
+        setStatus("paused");
+        setNotice("Paused. No new calls will come to you until you click Resume.");
+      }),
+    [agentSlug, run],
+  );
+  const resume = useCallback(
+    () =>
+      run(async () => {
+        await dialerApi.resume(agentSlug);
+        setStatus("ready");
+        setNotice("Resumed. Waiting for the next call.");
+      }),
+    [agentSlug, run],
+  );
+  const stop = useCallback(
+    () =>
+      run(async () => {
+        await dialerApi.stop(agentSlug);
+        setAutoRun(false);
+        setStatus("ended");
+        setAgentScreen(null);
+        setActiveCall(null);
+        setNotice("Dialing stopped. To go back to normal work, open Calls in the menu.");
+      }),
+    [agentSlug, run],
+  );
+  const hangup = useCallback(
+    () =>
+      run(async () => {
+        await dialerApi.hangup(agentSlug);
+        setNotice("Hung up. Now pick an outcome for this call.");
+      }),
+    [agentSlug, run],
+  );
+  const manualDial = useCallback(
+    (leadId: string) =>
+      run(async () => {
+        const res = await dialerApi.manualDial(agentSlug, leadId);
+        showConnected(res.call);
+        setNotice(
+          isSimulator
+            ? "Calling. In the simulator the person answers straight away: talk, then pick an outcome below."
+            : "Calling through VICIdial. Talk when they answer, then pick an outcome below.",
+        );
+        return res;
+      }),
+    [agentSlug, run, showConnected, isSimulator],
+  );
+
+  /** Outcome for the active dialer call. Returns false if it could not be saved. */
+  const sendOutcome = useCallback(
+    async (args: { leadId: string; resultCode: string; notes?: string; followUpDate?: string }) => {
+      if (!activeCall) return false;
+      const res = await run(() =>
+        dialerApi.outcome({ agentSlug, callId: activeCall.callId, ...args }),
+      );
+      if (!res) return false;
+      setActiveCall(null);
+      setStatus((s) => (s === "on_call" ? "ready" : s));
+      setNotice(res.warning ?? `Outcome "${args.resultCode}" saved to this call. Waiting for the next one.`);
+      void refreshActivity();
+      return true;
+    },
+    [activeCall, agentSlug, run, refreshActivity],
+  );
+
+  // ── Staging simulator ──
+  const sim = {
+    tick: () =>
+      run(async () => {
+        const res = await dialerApi.simTick(agentSlug);
+        const a = await refreshActivity();
+        setNotice(describeFeed(res.feed?.brands?.find((b) => b.brand === brand), a ? a.queue.length : null));
+        return res;
+      }),
+    answer: () =>
+      run(async () => {
+        const res = await dialerApi.simAnswer(agentSlug);
+        if (!res.ok) throw new Error(`The call could not be connected (${res.reason ?? "unknown"}).`);
+        showConnected(res.call);
+        await refreshActivity();
+        setNotice("A person answered. Their details are on screen: talk, then pick an outcome below.");
+        return res;
+      }),
+    answerMany: (count: number) =>
+      run(async () => {
+        const res = await dialerApi.simAnswerMany(agentSlug, count);
+        showConnected(res.call);
+        await refreshActivity();
+        setNotice(describeAnswerMany(res));
+        return res;
+      }),
+    result: (s: SimulatorStatus) =>
+      run(async () => {
+        const res = await dialerApi.simResult(agentSlug, s);
+        await refreshActivity();
+        setNotice(describeSimResult(res));
+        return res;
+      }),
+  };
+
+  // ── Simulator: run calls automatically ──
+  // Plays out one call every few seconds with a realistic mix, refills the
+  // dialer when it runs dry, and waits while a call is live or the agent is
+  // paused — so a tester can just watch the page behave like a real shift.
+  const liveRef = useRef({ activeCall, status, brand });
+  useEffect(() => {
+    liveRef.current = { activeCall, status, brand };
+  }, [activeCall, status, brand]);
+  const autoBusy = useRef(false);
+  useEffect(() => {
+    if (!autoRun || !sessionOpen || !isSimulator) return;
+    const id = setInterval(async () => {
+      const live = liveRef.current;
+      if (autoBusy.current || live.activeCall || live.status !== "ready") return;
+      autoBusy.current = true;
+      try {
+        const a = await dialerApi.activity(agentSlug);
+        if (a.queue.length === 0) {
+          const res = await dialerApi.simTick(agentSlug);
+          const after = await refreshActivity();
+          const report = res.feed?.brands?.find((b) => b.brand === live.brand);
+          if (!after || after.queue.length === 0) {
+            setAutoRun(false);
+            setNotice(`Automatic calling stopped: nothing left to dial. ${describeFeed(report, 0)}`);
+          } else {
+            setNotice(describeFeed(report, after.queue.length));
+          }
+          return;
+        }
+        const pick = pickAuto();
+        if (pick === "ANSWER") {
+          const res = await dialerApi.simAnswer(agentSlug);
+          showConnected(res.call);
+          setNotice("A person answered. Their details are on screen: talk, then pick an outcome below.");
+        } else {
+          setNotice(describeSimResult(await dialerApi.simResult(agentSlug, pick)));
+        }
+        await refreshActivity();
+      } catch (err) {
+        setAutoRun(false);
+        setError(`Automatic calling stopped: ${errMessage(err)}`);
+      } finally {
+        autoBusy.current = false;
+      }
+    }, AUTO_RUN_MS);
+    return () => clearInterval(id);
+  }, [autoRun, sessionOpen, isSimulator, agentSlug, refreshActivity, showConnected]);
+
+  return {
+    mode,
+    enabled,
+    canManage,
+    brand,
+    available,
+    isSimulator,
+    status,
+    sessionOpen,
+    agentScreen,
+    activeCall,
+    restoredCallId,
+    activity,
+    waiting,
+    autoRun,
+    setAutoRun,
+    busy,
+    error,
+    notice,
+    clearMessages: () => {
+      setError(null);
+      setNotice(null);
+    },
+    start,
+    pause,
+    resume,
+    stop,
+    hangup,
+    manualDial,
+    sendOutcome,
+    sim,
+  };
+}
+
+export type DialerController = ReturnType<typeof useDialer>;

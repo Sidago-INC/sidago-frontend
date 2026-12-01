@@ -20,7 +20,11 @@ import {
 } from "@/lib/validation/lead-create";
 import { useCompanyIdSelectSource } from "@/features/companies/_lib/hooks";
 import { announceNumberChecks } from "@/features/lead-phones/_lib/verification";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import {
+  repeatedAddresses,
+  useEmailAvailability,
+} from "../_lib/email-availability";
 import { useMemo, useState } from "react";
 
 const blankForm: LeadCreateFormValues = {
@@ -58,6 +62,9 @@ export function AddLeadForm() {
   const [isSaving, setIsSaving] = useState(false);
 
   const companySelectSource = useCompanyIdSelectSource();
+  // One address, one lead: checked as the user types, and again on save.
+  const emailCheck = useEmailAvailability(form.email);
+  const repeated = repeatedAddresses(form.email);
 
   const normalizedPhones = useMemo(
     () =>
@@ -116,6 +123,11 @@ export function AddLeadForm() {
       nextErrors.phone = phonesError;
     }
 
+    if (!nextErrors.email && repeated.length > 0) {
+      nextErrors.email = `Each address can be entered once: ${repeated.join(", ")}`;
+    }
+    // An address already on another lead only warns (product decision
+    // 2026-11-29); the list below the field shows which lead has it.
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
@@ -141,6 +153,15 @@ export function AddLeadForm() {
       announceNumberChecks(response.numberChecks);
       navigate(`/leads?lead=${encodeURIComponent(response.id)}`);
     } catch (err) {
+      // The backend re-checks every address against every lead; show its
+      // answer on the field, not only in a toast.
+      const e = err as { code?: string; message?: string[] };
+      if (e?.code === "EMAIL_IN_USE" || e?.code === "EMAIL_REPEATED") {
+        setErrors((current) => ({
+          ...current,
+          email: e.message?.join(" ") ?? "This email address is already in use.",
+        }));
+      }
       showErrorToast(err);
     } finally {
       setIsSaving(false);
@@ -209,12 +230,39 @@ export function AddLeadForm() {
                   required
                 />
               </div>
-              <EmailListField
-                value={form.email}
-                onChange={(value) => updateField("email", value)}
-                error={errors.email}
-                inputClassName={inputClassName}
-              />
+              <div>
+                <EmailListField
+                  value={form.email}
+                  onChange={(value) => updateField("email", value)}
+                  error={errors.email}
+                  inputClassName={inputClassName}
+                />
+                {emailCheck.conflicts.length > 0 ? (
+                  <ul
+                    role="status"
+                    className="mt-2 space-y-1 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300"
+                  >
+                    {emailCheck.conflicts.map((c) => (
+                      <li key={`${c.address}-${c.leadId}`}>
+                        <span className="font-medium">{c.address}</span> is
+                        already used by{" "}
+                        <Link
+                          to={`/leads?lead=${encodeURIComponent(c.leadId)}`}
+                          className="underline"
+                        >
+                          {c.leadName ?? "another lead"}
+                        </Link>
+                        {c.companyName ? ` (${c.companyName})` : ""}. You can
+                        still save; check this is not a duplicate lead.
+                      </li>
+                    ))}
+                  </ul>
+                ) : repeated.length > 0 ? (
+                  <p className="mt-2 text-xs text-rose-600 dark:text-rose-300">
+                    {repeated.join(", ")} is entered more than once.
+                  </p>
+                ) : null}
+              </div>
               <TextInput
                 label="Role"
                 value={form.role}

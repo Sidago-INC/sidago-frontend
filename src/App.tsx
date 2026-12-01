@@ -36,6 +36,7 @@ import { EmailBlocklistDirectory } from "@/features/email-blocklist-directory/_c
 import { DeadMissingEmail } from "@/features/dead-missing-email/_components/DeadMissingEmail";
 import { ClosedContacts } from "@/features/backoffice-closed-contacts/_components/ClosedContacts";
 import { CallFraud } from "@/features/call-fraud/CallFraud";
+import { DialerAdmin } from "@/features/dialer-admin/DialerAdmin";
 
 // SMS / Email pages
 import SmsPage from "@/pages/SmsPage";
@@ -85,6 +86,8 @@ export default function App() {
                 {/* Protected routes — AuthLayout includes PrivateRoute */}
                 <Route path="/dashboard" element={<P><DashboardSwitch /></P>} />
                 <Route path="/calls" element={<P><AgentCalls /></P>} />
+                {/* Staging: the Calls page with predictive dialing switched on. */}
+                <Route path="/dialer-calls" element={<P><AgentCalls dialerPage /></P>} />
                 <Route path="/call-logs" element={<P><AgentCallLogs /></P>} />
 
                 {/* Leads */}
@@ -129,6 +132,7 @@ export default function App() {
 
                 {/* Call Fraud (admin only) */}
                 <Route path="/call-fraud" element={<P><CallFraud /></P>} />
+                <Route path="/dialer-admin" element={<P><DialerAdmin /></P>} />
 
                 {/* Currently Hot */}
                 <Route path="/currently-hot-leads-svg" element={<P><CurrentlyHotSvg /></P>} />
