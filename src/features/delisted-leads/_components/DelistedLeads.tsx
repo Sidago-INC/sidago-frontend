@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Pencil, RotateCcw } from "lucide-react";
+import { Pencil, Plus, RotateCcw } from "lucide-react";
 import {
   Button,
   CompanySymbolBadge,
@@ -222,7 +222,13 @@ export function DelistedLeads() {
           groupCounts: result?.meta?.groups,
         }}
         headerContent={
-          <Button onClick={() => setModalState({ mode: "create" })}>Delist a Lead</Button>
+          <Button
+            onClick={() => setModalState({ mode: "create" })}
+            className="inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-indigo-600 px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-indigo-500 cursor-pointer"
+          >
+            <Plus size={16} />
+            Delist a Lead
+          </Button>
         }
         title="Delisted Leads"
         description="Leads whose company is delisted. Delisted leads are excluded from the calling stream. Edit the reason or restore the company from here."
