@@ -13,10 +13,76 @@ export type DialerSession = {
   lastHeartbeatAt: string | null;
 };
 
+/**
+ * Where the agent's session has got to, as the backend reports it
+ * (dialer-progress.ts there). "dialing" covers both dialing and waiting for an
+ * answer: the dialer does not report the moment a call starts to ring.
+ */
+export type DialerStage =
+  | "not_started"
+  | "connecting_phone"
+  | "loading_leads"
+  | "dialing"
+  | "on_call"
+  | "paused"
+  | "nothing_to_dial";
+
+/** Why nothing can be dialed. A string, so a code added later still type-checks and gets the default sentence. */
+export type NothingToDialCode =
+  | "dialer_not_configured"
+  | "brand_off"
+  | "daily_cap_reached"
+  | "no_caller_id"
+  | "dialer_refused_leads"
+  | "outside_calling_hours"
+  | "leads_need_fixing"
+  | "leads_held_back"
+  | "all_companies_called_today";
+
+export type NothingToDialReason = {
+  code: NothingToDialCode | (string & {});
+  /** The numbers behind the code; 0 or null where they do not apply. */
+  numbers: {
+    leadsChecked: number;
+    outsideHours: number;
+    hasExtension: number;
+    badNumber: number;
+    unknownTimezone: number;
+    heldBack: number;
+    noCallerId: number;
+    sendFailed: number;
+    /** The brand's daily limit of leads per agent; 0 = none. */
+    dailyCap: number;
+    sentToday: number | null;
+  };
+  /** outside_calling_hours only: when the next time zone opens (ISO) and which (EST, CST, MST, PST). */
+  nextOpensAt: string | null;
+  nextOpensZone: string | null;
+  /** dialer_not_configured only: names of the missing server settings. */
+  missingConfig: string[];
+};
+
+export type DialerProgress = {
+  stage: DialerStage;
+  /** When the session entered its current state (ISO); null if not known. */
+  since: string | null;
+  leadsInDialer: number;
+  /** When the oldest waiting lead reached the dialer (ISO); null with none. */
+  dialingSince: string | null;
+  /** When the dialer last looked at this agent's leads (ISO). */
+  feedAt: string | null;
+  /** Set for nothing_to_dial, and for not_started when a switch stops all dialing. */
+  reason: NothingToDialReason | null;
+};
+
 export type DialerState = {
   ok: boolean;
   mode: DialerMode;
   missingConfig: string[];
+  /** Staging: every dialed number is replaced by a test phone. */
+  testPhonesOnly?: boolean;
+  /** Start-up progress and the reason when nothing can be dialed. Absent on a backend older than this screen. */
+  progress?: DialerProgress | null;
   brand: string;
   enabled: boolean;
   /** This agent has an active predictive-dialer account (pilot: per agent). */
@@ -89,6 +155,8 @@ export type DialerActivity = {
   recent: AutomaticResult[];
   brandTotal: number;
   lastFeed: (FeedBrandReport & { at: string }) | null;
+  /** The same object as DialerState.progress, refreshed with every activity poll. */
+  progress?: DialerProgress | null;
 };
 
 export type AnswerManyReply = {

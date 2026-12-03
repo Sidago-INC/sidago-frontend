@@ -1,6 +1,17 @@
-import { Flame, Headphones, ListOrdered, PhoneMissed } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Flame, Headphones, Info, ListOrdered, Loader2, Pause, PhoneMissed, PhoneOutgoing, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { DialerController } from "../_lib/useDialer";
 import { SKIP_REASON, automaticResultLabel } from "../_lib/dialerMessages";
+import {
+  describeNothingToDial,
+  screenStage,
+  slowStageHint,
+  stageStartedAt,
+  stageText,
+  stageTitle,
+  type ScreenStage,
+} from "../_lib/dialerProgress";
+import { DialerProgressSteps } from "./DialerProgressSteps";
 
 const ZONES: Record<string, string> = {
   EST: "America/New_York",
@@ -25,6 +36,31 @@ const TONE: Record<string, string> = {
   amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
   red: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
   blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
+};
+
+// The look of the hero per stage: calm while things are on their way, green
+// once the dialer is calling, amber when the agent has something to read.
+const CALM = {
+  card: "border-slate-200 from-slate-50 dark:border-gray-800 dark:from-gray-900",
+  badge: "bg-slate-100 text-slate-600 dark:bg-gray-800 dark:text-gray-300",
+};
+const ACTIVE = {
+  card: "border-emerald-200 from-emerald-50 dark:border-emerald-900 dark:from-emerald-950/30",
+  badge: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300",
+};
+const NOTICE = {
+  card: "border-amber-200 from-amber-50 dark:border-amber-900 dark:from-amber-950/20",
+  badge: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
+};
+const HERO: Record<ScreenStage, { icon: LucideIcon; spin?: boolean; pulse?: boolean; card: string; badge: string }> = {
+  connecting_phone: { icon: Loader2, spin: true, ...CALM },
+  loading_leads: { icon: Loader2, spin: true, ...CALM },
+  dialing: { icon: PhoneOutgoing, pulse: true, ...ACTIVE },
+  waiting_for_answer: { icon: Headphones, pulse: true, ...ACTIVE },
+  unknown: { icon: Headphones, pulse: true, ...ACTIVE },
+  on_call: { icon: Headphones, ...ACTIVE },
+  nothing_to_dial: { icon: Info, ...NOTICE },
+  paused: { icon: Pause, ...NOTICE },
 };
 
 /**
@@ -53,21 +89,70 @@ export function DialerWaitingView({
     : [];
   const paused = dialer.status === "paused";
 
+  // A one-second clock for this view only: it moves "Dialing" on to "Waiting
+  // for an answer" and times a slow stage. It asks the server nothing.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const progress = dialer.progress;
+  const stage = screenStage(dialer.status, progress, now);
+  // When this stage began: the backend's time when it knows it, otherwise the
+  // moment this screen first showed the stage.
+  const firstSeen = useRef<{ stage: ScreenStage; at: number }>({ stage, at: now });
+  if (firstSeen.current.stage !== stage) firstSeen.current = { stage, at: now };
+  const startedAt = stageStartedAt(stage, progress) ?? firstSeen.current.at;
+  // The simulator loads nothing by itself, so "slow" means nothing there: point at its panel instead.
+  const slowHint = dialer.isSimulator
+    ? stage === "loading_leads"
+      ? 'Simulator: nothing loads by itself. Click "Fill the dialer now" in the simulator panel.'
+      : null
+    : slowStageHint(stage, Math.max(0, now - startedAt));
+  const hero = HERO[stage];
+  const HeroIcon = hero.icon;
+  const reason = stage === "nothing_to_dial" ? (progress?.reason ?? null) : null;
+  // A backend that does not report progress yet: the old "nothing to dial" line.
+  const legacyNothingToDial = stage === "unknown" && queue.length === 0 && Boolean(lastFeed);
+
   return (
-    <div className="space-y-4" data-testid="dialer-waiting" data-paused={paused ? "yes" : "no"}>
-      <section className="rounded-2xl border border-emerald-200 bg-gradient-to-b from-emerald-50 to-white p-6 text-center shadow-sm dark:border-emerald-900 dark:from-emerald-950/30 dark:to-gray-900">
-        <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-100 dark:bg-emerald-900/40">
-          <Headphones className={`h-7 w-7 text-emerald-700 dark:text-emerald-300 ${paused ? "" : "animate-pulse"}`} />
+    <div className="space-y-4" data-testid="dialer-waiting" data-paused={paused ? "yes" : "no"} data-stage={stage}>
+      <section className={`flex min-h-[21rem] flex-col items-center justify-center rounded-2xl border bg-gradient-to-b to-white p-6 text-center shadow-sm dark:to-gray-900 ${hero.card}`}>
+        <div className={`mb-3 flex h-14 w-14 items-center justify-center rounded-full ${hero.badge}`}>
+          <HeroIcon
+            aria-hidden="true"
+            className={`h-7 w-7 ${hero.spin ? "motion-safe:animate-spin" : ""} ${hero.pulse ? "motion-safe:animate-pulse" : ""}`}
+          />
         </div>
-        <h2 data-testid="dialer-waiting-title" className="text-xl font-bold text-slate-800 dark:text-gray-100">
-          {paused ? "Paused" : "Waiting for the next call"}
-        </h2>
-        <p className="mx-auto mt-1 max-w-xl text-sm text-slate-600 dark:text-gray-300">
-          {paused
-            ? "No calls will come to you until you click Resume."
-            : "The dialer is calling your leads. When someone answers, their details open here automatically and you hear a chime. Calls nobody takes are logged for you."}
-        </p>
-        {queue.length === 0 && !paused && lastFeed && (
+        {/* Announced when the stage changes, so a screen reader hears what the eye sees. */}
+        <div role="status" aria-live="polite">
+          <h2 data-testid="dialer-waiting-title" className="text-xl font-bold text-slate-800 dark:text-gray-100">
+            {stageTitle(stage)}
+          </h2>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-slate-600 dark:text-gray-300">{stageText(stage)}</p>
+        </div>
+        {!paused && <DialerProgressSteps stage={stage} />}
+        {slowHint && (
+          <p data-testid="dialer-slow-hint" role="status" className="mx-auto mt-4 flex max-w-xl items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-left text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
+            {dialer.isSimulator ? <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" /> : <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />}
+            <span>{slowHint}</span>
+          </p>
+        )}
+        {reason && (
+          <p
+            data-testid="dialer-nothing-to-dial"
+            data-reason={reason.code}
+            role="status"
+            className="mx-auto mt-4 flex max-w-xl items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-left text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100"
+          >
+            <Info aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {describeNothingToDial(reason, { brand: dialer.brand })}
+              {dialer.canManage && reason.missingConfig.length > 0 && ` Missing on the server: ${reason.missingConfig.join(", ")}.`}
+            </span>
+          </p>
+        )}
+        {legacyNothingToDial && (
           <p data-testid="dialer-nothing-to-dial" className="mx-auto mt-3 max-w-xl rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-100">
             Nothing to dial right now.
             {heldBack.length > 0 && ` Held back: ${heldBack.map(([why, n]) => `${n} ${SKIP_REASON[why] ?? why}`).join("; ")}.`}

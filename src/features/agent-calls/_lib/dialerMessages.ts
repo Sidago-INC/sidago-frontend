@@ -16,6 +16,9 @@ export const SKIP_REASON: Record<string, string> = {
   no_caller_id: "every caller-ID number is resting or at its daily limit",
   duplicate: "already being dialled",
   agent_stopped: "the agent stopped dialing while it was being sent (taken back)",
+  no_open_timezone: "no time zone is inside calling hours right now",
+  window_closing_soon: "calling hours are about to close in the lead's time zone",
+  send_failed_recently: "the dialer refused it a moment ago; it is tried again shortly",
 };
 
 function plural(n: number, one: string, many = `${one}s`) {

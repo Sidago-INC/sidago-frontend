@@ -8,6 +8,7 @@ import {
   type AgentScreenLogin,
   type DialerActivity,
   type DialerMode,
+  type DialerProgress,
   type DialerStatus,
   type SimulatorStatus,
 } from "./dialerApi";
@@ -91,6 +92,12 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // The call restored after a page refresh (no chime for that one).
   const [restoredCallId, setRestoredCallId] = useState<string | null>(null);
   const [activity, setActivity] = useState<DialerActivity | null>(null);
+  // Where start-up has got to, and why when nothing can be dialed. Comes with
+  // the session state, with every activity poll, and over the socket when a
+  // feed run changes it: no polling of its own. Null on a backend that does
+  // not report it yet.
+  const [progress, setProgress] = useState<DialerProgress | null>(null);
+  const [testPhonesOnly, setTestPhonesOnly] = useState(false);
   const [autoRun, setAutoRun] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +122,8 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
         setCanManage(Boolean(s.canManage));
         setBrand(s.brand);
         setStatus(s.session ? s.session.status : "idle");
+        setProgress(s.progress ?? null);
+        setTestPhonesOnly(Boolean(s.testPhonesOnly));
         if (s.activeCall) {
           setActiveCall(s.activeCall);
           setRestoredCallId(s.activeCall.callId);
@@ -143,6 +152,16 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       if (payload.status) setStatus(payload.status);
       if (payload.status === "ended") setAgentScreen(null);
     });
+    socket.on("dialer:progress", (payload: DialerProgress) => {
+      setProgress((prev) =>
+        // The pushed event stamps dialingSince with the time of the feed run,
+        // not the time the leads arrived. Keep the earlier time already known,
+        // so "Waiting for an answer" does not fall back to "Dialing".
+        prev && prev.stage === "dialing" && payload.stage === "dialing" && prev.dialingSince
+          ? { ...payload, dialingSince: prev.dialingSince }
+          : payload,
+      );
+    });
     socket.on("dialer:error", (payload: { error: string }) => setError(payload.error));
     socket.connect();
     return () => {
@@ -165,6 +184,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     try {
       const a = await dialerApi.activity(agentSlug);
       setActivity(a);
+      if (a.progress !== undefined) setProgress(a.progress);
       return a;
     } catch {
       return null;
@@ -175,6 +195,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   useEffect(() => {
     if (!sessionOpen) {
       setActivity(null);
+      setProgress(null);
       return;
     }
     void refreshActivity();
@@ -468,6 +489,8 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     activeCall,
     restoredCallId,
     activity,
+    progress,
+    testPhonesOnly,
     waiting,
     autoRun,
     setAutoRun,
