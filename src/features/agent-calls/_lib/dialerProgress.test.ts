@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeNothingToDial, screenStage, slowStageHint, stepIndex, WAITING_FOR_ANSWER_AFTER_MS } from "./dialerProgress.ts";
+import { describeNothingToDial, screenStage, slowStageClockStart, slowStageHint, stepIndex, WAITING_FOR_ANSWER_AFTER_MS } from "./dialerProgress.ts";
 import type { DialerProgress, NothingToDialReason } from "./dialerApi.ts";
 
 const numbers: NothingToDialReason["numbers"] = {
@@ -100,6 +100,45 @@ test("dialing becomes waiting for an answer a few seconds after the leads arrive
   const p = progress({ stage: "dialing", leadsInDialer: 3, dialingSince: "2026-12-03T15:00:00Z" });
   assert.equal(screenStage("ready", p, at + 1_000), "dialing");
   assert.equal(screenStage("ready", p, at + WAITING_FOR_ANSWER_AFTER_MS), "waiting_for_answer");
+});
+
+test("once waiting for an answer has been shown it is kept while leads remain in the dialer", () => {
+  const at = Date.parse("2026-12-03T15:05:00Z");
+  // A refill: the oldest lead still in the dialer arrived one second ago.
+  const refilled = progress({ stage: "dialing", leadsInDialer: 4, dialingSince: "2026-12-03T15:04:59Z" });
+  assert.equal(screenStage("ready", refilled, at), "dialing");
+  assert.equal(screenStage("ready", refilled, at, "dialing"), "dialing");
+  assert.equal(screenStage("ready", refilled, at, "loading_leads"), "dialing");
+  assert.equal(screenStage("ready", refilled, at, "waiting_for_answer"), "waiting_for_answer");
+});
+
+test("waiting for an answer is not kept once no lead is left, or when the status changes", () => {
+  const at = Date.parse("2026-12-03T15:05:00Z");
+  assert.equal(screenStage("ready", progress({ stage: "loading_leads" }), at, "waiting_for_answer"), "loading_leads");
+  assert.equal(screenStage("ready", progress({ stage: "nothing_to_dial" }), at, "waiting_for_answer"), "nothing_to_dial");
+  const dialing = progress({ stage: "dialing", leadsInDialer: 2, dialingSince: "2026-12-03T15:04:59Z" });
+  assert.equal(screenStage("paused", dialing, at, "waiting_for_answer"), "paused");
+  assert.equal(screenStage("on_call", dialing, at, "waiting_for_answer"), "on_call");
+  // The next leads after an empty dialer start at "Dialing" again.
+  assert.equal(screenStage("ready", dialing, at, "loading_leads"), "dialing");
+});
+
+test("a slow stage is timed from when the screen first showed it, never from an older time", () => {
+  const firstShown = Date.parse("2026-12-03T15:00:25Z");
+  // The phone took 25 s to connect and the screen still holds the "starting" time.
+  const stale = progress({ stage: "loading_leads", since: "2026-12-03T15:00:00Z" });
+  assert.equal(slowStageClockStart("loading_leads", stale, firstShown), firstShown);
+  // Ready for five minutes when a refill shows "Loading your leads" for a moment.
+  const longReady = progress({ stage: "loading_leads", since: "2026-12-03T14:55:00Z" });
+  assert.equal(slowStageClockStart("loading_leads", longReady, firstShown), firstShown);
+  assert.equal(slowStageHint("loading_leads", firstShown + 5_000 - slowStageClockStart("loading_leads", longReady, firstShown)), null);
+  // No time from the backend, or a stage it does not time: the screen's own.
+  assert.equal(slowStageClockStart("connecting_phone", progress({ since: null }), firstShown), firstShown);
+  assert.equal(slowStageClockStart("connecting_phone", null, firstShown), firstShown);
+  assert.equal(slowStageClockStart("waiting_for_answer", stale, firstShown), firstShown);
+  // A backend time later than the screen's (clocks differ) is not made earlier.
+  const later = progress({ stage: "loading_leads", since: "2026-12-03T15:00:30Z" });
+  assert.equal(slowStageClockStart("loading_leads", later, firstShown), Date.parse("2026-12-03T15:00:30Z"));
 });
 
 test("without progress from the backend the stage is unknown", () => {

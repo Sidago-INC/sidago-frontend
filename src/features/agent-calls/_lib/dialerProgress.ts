@@ -36,8 +36,18 @@ export const WAITING_FOR_ANSWER_AFTER_MS = 6_000;
  * The stage to show. The session status this page already holds is the final
  * word (a click on Pause shows at once); the backend's progress adds the detail
  * while the agent is ready.
+ *
+ * `shownBefore` is the stage this screen showed last. `dialingSince` is the
+ * oldest lead still in the dialer, so every refill makes it recent again;
+ * once "Waiting for an answer" has been shown it is kept for as long as leads
+ * remain in the dialer, instead of stepping back to "Dialing" at each refill.
  */
-export function screenStage(status: DialerStatus | "idle", progress: DialerProgress | null, nowMs: number): ScreenStage {
+export function screenStage(
+  status: DialerStatus | "idle",
+  progress: DialerProgress | null,
+  nowMs: number,
+  shownBefore: ScreenStage | null = null,
+): ScreenStage {
   if (status === "starting") return "connecting_phone";
   if (status === "paused") return "paused";
   if (status === "on_call") return "on_call";
@@ -46,6 +56,7 @@ export function screenStage(status: DialerStatus | "idle", progress: DialerProgr
   // "dialing", or a progress report from a moment before the status changed.
   const dialing = progress.stage === "dialing" || (progress.stage !== "loading_leads" && progress.leadsInDialer > 0);
   if (!dialing) return "loading_leads";
+  if (shownBefore === "waiting_for_answer") return "waiting_for_answer";
   const since = progress.dialingSince ? Date.parse(progress.dialingSince) : NaN;
   if (!Number.isFinite(since)) return "dialing";
   return nowMs - since >= WAITING_FOR_ANSWER_AFTER_MS ? "waiting_for_answer" : "dialing";
@@ -59,6 +70,17 @@ export function stageStartedAt(stage: ScreenStage, progress: DialerProgress | nu
   const iso = stage === "connecting_phone" || stage === "loading_leads" ? progress.since : null;
   const ms = iso ? Date.parse(iso) : NaN;
   return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * The moment a slow stage is timed from (ms): never before this screen first
+ * showed the stage. The backend's `since` can be older than the stage on
+ * screen: it is when the session became ready, not when loading began, and the
+ * screen can still hold the `since` of the status before. Timing from it showed
+ * "something is stuck" when nothing was.
+ */
+export function slowStageClockStart(stage: ScreenStage, progress: DialerProgress | null, firstShownAtMs: number): number {
+  return Math.max(stageStartedAt(stage, progress) ?? 0, firstShownAtMs);
 }
 
 /** Index of the stage in START_STEPS; -1 when the stepper does not apply. */

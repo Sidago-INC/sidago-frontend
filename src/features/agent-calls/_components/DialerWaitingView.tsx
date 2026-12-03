@@ -18,8 +18,8 @@ import { SKIP_REASON, automaticResultLabel } from "../_lib/dialerMessages";
 import {
   describeNothingToDial,
   screenStage,
+  slowStageClockStart,
   slowStageHint,
-  stageStartedAt,
   stageText,
   stageTitle,
   type ScreenStage,
@@ -118,12 +118,15 @@ export function DialerWaitingView({
     return () => clearInterval(id);
   }, []);
   const progress = dialer.progress;
-  const stage = screenStage(dialer.status, progress, now);
-  // When this stage began: the backend's time when it knows it, otherwise the
-  // moment this screen first showed the stage.
-  const firstSeen = useRef<{ stage: ScreenStage; at: number }>({ stage, at: now });
-  if (firstSeen.current.stage !== stage) firstSeen.current = { stage, at: now };
-  const startedAt = stageStartedAt(stage, progress) ?? firstSeen.current.at;
+  // The stage shown last is passed back in, so "Waiting for an answer" is
+  // kept while leads remain in the dialer (see screenStage).
+  const shown = useRef<{ stage: ScreenStage; at: number } | null>(null);
+  const stage = screenStage(dialer.status, progress, now, shown.current ? shown.current.stage : null);
+  // A slow stage is timed from the moment this screen first showed it, never
+  // from an older time the backend reports.
+  const firstSeen = shown.current && shown.current.stage === stage ? shown.current : { stage, at: now };
+  shown.current = firstSeen;
+  const startedAt = slowStageClockStart(stage, progress, firstSeen.at);
   // The simulator loads nothing by itself, so "slow" means nothing there: point at its panel instead.
   const slowHint = dialer.isSimulator
     ? stage === "loading_leads"
