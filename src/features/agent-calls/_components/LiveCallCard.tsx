@@ -39,6 +39,11 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
   const [padOpen, setPadOpen] = useState(false);
   const callId = call?.callId ?? null;
   useEffect(() => setPadOpen(false), [callId]);
+  // After Hang up the call is over: the pad closes and cannot be opened again for this call.
+  const padEnded = dialer.dtmfEnded;
+  useEffect(() => {
+    if (padEnded) setPadOpen(false);
+  }, [padEnded]);
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
@@ -98,11 +103,16 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
             type="button"
             onClick={() => setPadOpen((open) => !open)}
             data-testid="live-call-keypad"
-            aria-expanded={padOpen}
+            aria-expanded={padOpen && !padEnded}
             aria-controls="dialer-keypad"
-            title="Press digits into this call, for example to get through a phone menu"
+            disabled={padEnded}
+            title={
+              padEnded
+                ? "You have hung up: no more digits can be pressed into this call"
+                : "Press digits into this call, for example to get through a phone menu"
+            }
             className={`${control} border-2 ${
-              padOpen
+              padOpen && !padEnded
                 ? "border-blue-600 bg-blue-600 text-white hover:bg-blue-500"
                 : "border-blue-300 bg-white text-blue-900 hover:bg-blue-100 dark:border-blue-700 dark:bg-gray-900 dark:text-blue-100 dark:hover:bg-blue-900/40"
             }`}
@@ -129,7 +139,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
         </div>
       </div>
 
-      {padOpen && (
+      {padOpen && !padEnded && (
         <div className="mt-3 flex justify-end">
           <DialerKeypad digits={dialer.dtmfDigits} error={dialer.dtmfError} onPress={dialer.sendDtmf} />
         </div>

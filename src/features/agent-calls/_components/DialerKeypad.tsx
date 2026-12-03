@@ -44,6 +44,9 @@ export function DialerKeypad({
     >
       <div
         data-testid="dialer-keypad-digits"
+        // A status region, so a screen reader announces the label ("Digits
+        // pressed: 1 2 3") and not the digits as one number.
+        role="status"
         aria-live="polite"
         aria-label={digits ? `Digits pressed: ${digits.split("").join(" ")}` : "No digits pressed yet"}
         title={digits}

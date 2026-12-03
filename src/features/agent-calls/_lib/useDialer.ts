@@ -25,6 +25,8 @@ const DTMF_GAP_MS = 1_200;
 // The most digits the backend accepts in one request.
 const DTMF_MAX_PER_SEND = 20;
 const DTMF_KEY = /^[0-9*#]$/;
+// Shown for any keypad failure that is not one of the backend's own sentences.
+const DTMF_FAILED = "The digits could not be sent. Try again.";
 
 type DtmfQueue = {
   /** The live call the queue belongs to; null between calls. */
@@ -103,6 +105,12 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const socketRef = useRef<Socket | null>(null);
+  // Keypad (see "In-call keypad" below). Declared here because Hang up ends it.
+  const dtmfRef = useRef<DtmfQueue>({ callId: null, pending: "", shown: "", inFlight: false, lastSentAt: 0, timer: null });
+  // The call the agent has hung up on: its keypad is closed and takes no more digits.
+  const [dtmfEndedCallId, setDtmfEndedCallId] = useState<string | null>(null);
+  const [dtmfDigits, setDtmfDigits] = useState("");
+  const [dtmfError, setDtmfError] = useState<string | null>(null);
 
   const sessionOpen = status !== "idle" && status !== "ended";
   const available = mode !== "off" && enabled;
@@ -275,6 +283,15 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     () =>
       run(async () => {
         await dialerApi.hangup(agentSlug);
+        // The call is over: nothing more may be pressed into it. Digits still
+        // waiting are dropped, and a reply to one already on its way is ignored.
+        const q = dtmfRef.current;
+        if (q.timer) clearTimeout(q.timer);
+        q.timer = null;
+        q.pending = "";
+        if (q.callId) setDtmfEndedCallId(q.callId);
+        q.callId = null;
+        setDtmfError(null);
         setNotice("Hung up. Now pick an outcome for this call.");
       }),
     [agentSlug, run],
@@ -300,9 +317,6 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // when no request is in flight and DTMF_GAP_MS has passed since the last
   // one, otherwise everything pending goes out together when that becomes
   // true. One request at a time, so the order is always kept.
-  const [dtmfDigits, setDtmfDigits] = useState("");
-  const [dtmfError, setDtmfError] = useState<string | null>(null);
-  const dtmfRef = useRef<DtmfQueue>({ callId: null, pending: "", shown: "", inFlight: false, lastSentAt: 0, timer: null });
 
   const flushDtmf: () => void = useCallback(() => {
     const q = dtmfRef.current;
@@ -334,7 +348,11 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
         q.pending = "";
         q.shown = q.shown.slice(0, Math.max(0, q.shown.length - lost));
         setDtmfDigits(q.shown);
-        setDtmfError(errMessage(err));
+        // The backend's own refusals (400, 409) are plain sentences written
+        // for the agent. Anything else ("Failed to fetch", "Internal server
+        // error") is not, and gets one plain sentence instead.
+        const status = err && typeof err === "object" && "status" in err ? (err as { status?: unknown }).status : undefined;
+        setDtmfError(status === 400 || status === 409 ? errMessage(err) : DTMF_FAILED);
       })
       .finally(() => {
         q.inFlight = false;
@@ -343,7 +361,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       });
   }, [agentSlug]);
 
-  /** One keypad press (0-9, * or #) into the live call. Ignored when no call is live. */
+  /** One keypad press (0-9, * or #) into the live call. Ignored when no call is live, and after Hang up. */
   const sendDtmf = useCallback(
     (key: string) => {
       const q = dtmfRef.current;
@@ -510,6 +528,8 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     dtmfDigits,
     dtmfError,
     sendDtmf,
+    /** True once Hang up has succeeded on the live call: its keypad is closed for good. */
+    dtmfEnded: activeCall !== null && dtmfEndedCallId === activeCall.callId,
     manualDial,
     sendOutcome,
     sim,
