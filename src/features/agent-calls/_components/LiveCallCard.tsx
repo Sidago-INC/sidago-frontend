@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { PhoneCall, PhoneOff } from "lucide-react";
+import { Grip, PhoneCall, PhoneOff } from "lucide-react";
 import type { QueueLead } from "../_lib/apiTypes";
 import type { DialerController } from "../_lib/useDialer";
+import { DialerKeypad } from "./DialerKeypad";
 
 const ZONES: Record<string, string> = {
   EST: "America/New_York",
@@ -24,6 +25,10 @@ function elapsed(fromIso: string): string {
 export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead: QueueLead }) {
   const call = dialer.activeCall;
   const [, tick] = useState(0);
+  // The keypad starts closed on every call.
+  const [padOpen, setPadOpen] = useState(false);
+  const callId = call?.callId ?? null;
+  useEffect(() => setPadOpen(false), [callId]);
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
@@ -49,16 +54,45 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
             {theirTime && ` · their time ${theirTime} ${lead.timezone}`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={dialer.hangup}
-          data-testid="live-call-hangup"
-          disabled={dialer.busy}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50"
-        >
-          <PhoneOff className="h-4 w-4" /> Hang up
-        </button>
+        <div className="ml-auto flex items-center gap-2">
+          {/* Not tied to dialer.busy: the pad stays usable between presses. */}
+          <button
+            type="button"
+            onClick={() => setPadOpen((open) => !open)}
+            data-testid="live-call-keypad"
+            aria-expanded={padOpen}
+            aria-controls="dialer-keypad"
+            title="Press digits into this call, for example to get through a phone menu"
+            className={`dialer-focus inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-semibold ${
+              padOpen
+                ? "border-blue-600 bg-blue-600 text-white hover:bg-blue-500"
+                : "border-blue-300 bg-white text-blue-900 hover:bg-blue-100 dark:border-blue-700 dark:bg-gray-900 dark:text-blue-100 dark:hover:bg-blue-900/40"
+            }`}
+          >
+            <Grip className="h-4 w-4" /> Keypad
+            {dialer.dtmfDigits && !padOpen && (
+              <span className="rounded-full bg-blue-100 px-1.5 text-xs tabular-nums text-blue-900 dark:bg-blue-900/60 dark:text-blue-100">{dialer.dtmfDigits.length}</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={dialer.hangup}
+            data-testid="live-call-hangup"
+            disabled={dialer.busy}
+            className="dialer-focus inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50"
+          >
+            <PhoneOff className="h-4 w-4" /> Hang up
+          </button>
+        </div>
       </div>
+      {padOpen && (
+        <div className="mt-3 flex justify-end">
+          <DialerKeypad digits={dialer.dtmfDigits} error={dialer.dtmfError} onPress={dialer.sendDtmf} />
+        </div>
+      )}
+      {!padOpen && dialer.dtmfError && (
+        <p role="alert" className="mt-2 text-right text-xs font-medium text-red-700 dark:text-red-300">Keypad: {dialer.dtmfError}</p>
+      )}
       <p className="mt-2 text-xs text-blue-900/80 dark:text-blue-100/80">
         Type notes and pick an outcome below when you finish. They save to this call, in the same call history as every
         other call. The next call comes after you pick the outcome.

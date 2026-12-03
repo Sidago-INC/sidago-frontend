@@ -16,6 +16,27 @@ import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMes
 const HEARTBEAT_MS = 30_000;
 const ACTIVITY_MS = 5_000;
 const AUTO_RUN_MS = 4_000;
+// Keypad. VICIdial keeps only the latest unsent digits and the agent's hidden
+// screen picks them up about once a second, so two requests close together can
+// lose a digit. Sends are therefore spaced by this much, and everything pressed
+// in between goes out together in the next one.
+const DTMF_GAP_MS = 1_200;
+// The most digits the backend accepts in one request.
+const DTMF_MAX_PER_SEND = 20;
+const DTMF_KEY = /^[0-9*#]$/;
+
+type DtmfQueue = {
+  /** The live call the queue belongs to; null between calls. */
+  callId: string | null;
+  /** Pressed, not sent yet. */
+  pending: string;
+  /** Everything pressed on this call that was sent or is waiting to be. */
+  shown: string;
+  inFlight: boolean;
+  /** When the last request finished (ms). */
+  lastSentAt: number;
+  timer: ReturnType<typeof setTimeout> | null;
+};
 
 // What the simulator's "run calls automatically" plays out, roughly like a real
 // cold-calling list: most calls ring out, some reach a machine, a few connect.
@@ -252,6 +273,88 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     [agentSlug, run, showConnected, isSimulator],
   );
 
+  // ── In-call keypad ──
+  // Deliberately outside run() and the shared `busy` flag: Hang up and the pad
+  // stay usable between presses. Each press joins `pending`; it is sent at once
+  // when no request is in flight and DTMF_GAP_MS has passed since the last
+  // one, otherwise everything pending goes out together when that becomes
+  // true. One request at a time, so the order is always kept.
+  const [dtmfDigits, setDtmfDigits] = useState("");
+  const [dtmfError, setDtmfError] = useState<string | null>(null);
+  const dtmfRef = useRef<DtmfQueue>({ callId: null, pending: "", shown: "", inFlight: false, lastSentAt: 0, timer: null });
+
+  const flushDtmf: () => void = useCallback(() => {
+    const q = dtmfRef.current;
+    if (q.timer) {
+      clearTimeout(q.timer);
+      q.timer = null;
+    }
+    if (q.inFlight || !q.pending || !q.callId) return;
+    const wait = q.lastSentAt + DTMF_GAP_MS - Date.now();
+    if (wait > 0) {
+      q.timer = setTimeout(flushDtmf, wait);
+      return;
+    }
+    const callId = q.callId;
+    const digits = q.pending.slice(0, DTMF_MAX_PER_SEND);
+    q.pending = q.pending.slice(DTMF_MAX_PER_SEND);
+    q.inFlight = true;
+    dialerApi
+      .sendDtmf(agentSlug, digits)
+      .then(() => {
+        if (dtmfRef.current.callId === callId) setDtmfError(null);
+      })
+      .catch((err: unknown) => {
+        // That call is over: its digits and its error no longer matter.
+        if (dtmfRef.current.callId !== callId) return;
+        // Refused. Drop these digits and any pressed since from the line, so
+        // it shows only what went into the call, and say why in plain words.
+        const lost = digits.length + q.pending.length;
+        q.pending = "";
+        q.shown = q.shown.slice(0, Math.max(0, q.shown.length - lost));
+        setDtmfDigits(q.shown);
+        setDtmfError(errMessage(err));
+      })
+      .finally(() => {
+        q.inFlight = false;
+        q.lastSentAt = Date.now();
+        flushDtmf();
+      });
+  }, [agentSlug]);
+
+  /** One keypad press (0-9, * or #) into the live call. Ignored when no call is live. */
+  const sendDtmf = useCallback(
+    (key: string) => {
+      const q = dtmfRef.current;
+      if (!q.callId || !DTMF_KEY.test(key)) return;
+      q.pending += key;
+      q.shown += key;
+      setDtmfDigits(q.shown);
+      flushDtmf();
+    },
+    [flushDtmf],
+  );
+
+  // A new call starts with an empty digit line; when the call ends, anything
+  // still waiting is dropped (it must never play into the next call).
+  const dtmfCallId = activeCall?.callId ?? null;
+  useEffect(() => {
+    const q = dtmfRef.current;
+    if (q.timer) clearTimeout(q.timer);
+    q.timer = null;
+    q.callId = dtmfCallId;
+    q.pending = "";
+    q.shown = "";
+    setDtmfDigits("");
+    setDtmfError(null);
+    return () => {
+      if (q.timer) clearTimeout(q.timer);
+      q.timer = null;
+      q.callId = null;
+      q.pending = "";
+    };
+  }, [dtmfCallId]);
+
   /** Outcome for the active dialer call. Returns false if it could not be saved. */
   const sendOutcome = useCallback(
     async (args: { leadId: string; resultCode: string; notes?: string; followUpDate?: string }) => {
@@ -380,6 +483,10 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     resume,
     stop,
     hangup,
+    /** Keypad: the digits pressed on the live call, the last refusal (plain words), and one press. */
+    dtmfDigits,
+    dtmfError,
+    sendDtmf,
     manualDial,
     sendOutcome,
     sim,

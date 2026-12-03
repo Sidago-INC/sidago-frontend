@@ -125,6 +125,13 @@ export const dialerApi = {
   resume: (agentSlug: string) => api.post("/dialer/session/resume", { agentSlug }),
   stop: (agentSlug: string) => api.post("/dialer/session/stop", { agentSlug }),
   hangup: (agentSlug: string) => api.post("/dialer/session/hangup", { agentSlug }),
+  /**
+   * In-call keypad: plays the digits (0-9, * and #, at most 20) into the live
+   * call. Refused with a plain message (409) when the phone is not connected
+   * or the keypad is not switched on in the dialer.
+   */
+  sendDtmf: (agentSlug: string, digits: string): Promise<{ ok: boolean; sent: number }> =>
+    api.post("/dialer/session/dtmf", { agentSlug, digits }),
   heartbeat: (agentSlug: string) => api.post("/dialer/session/heartbeat", { agentSlug }),
 
   activity: (agentSlug: string): Promise<DialerActivity> =>

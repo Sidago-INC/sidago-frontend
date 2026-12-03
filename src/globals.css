@@ -142,6 +142,16 @@ button:focus-within {
   box-shadow: none;
 }
 
+/*
+ * Dialer controls keep a visible keyboard focus ring. The rule above removes
+ * it from every button; a control opts back in with this class. Only keyboard
+ * focus (:focus-visible) shows it, never a mouse click.
+ */
+.dialer-focus:focus-visible {
+  outline: 2px solid #0ea5e9;
+  outline-offset: 2px;
+}
+
 button[data-headlessui-state~="focus"],
 button[data-headlessui-state~="open"],
 button[data-headlessui-state~="active"] {
