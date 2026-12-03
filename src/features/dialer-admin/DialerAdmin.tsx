@@ -412,9 +412,12 @@ function NumbersSection({ numbers, brands, act }: { numbers: CallerIdNumber[]; b
 
 // ── Voicemail recordings ────────────────────────────────────────────────────
 // The backend takes up to 10 MB. The chosen file may be bigger than that (it
-// is converted to a much smaller WAV first), but not without limit.
+// is converted to a much smaller WAV first), but not without limit: the whole
+// file is decoded in the browser's memory before its length can be checked.
+// 25 MB covers a 2-minute message in any usual format (2 minutes of 48 kHz
+// stereo WAV is 23 MB); a longer file could exhaust the tab's memory.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
-const MAX_SOURCE_BYTES = 60 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 
 /** Where one approved recording stands in the dialer, in words, with an icon: never by colour alone. */
 const DIALER_STATE: Record<RecordingDialerState, { label: string; detail: string; tone: "ok" | "wait" | "bad" }> = {
@@ -499,7 +502,7 @@ function RecordingsSection({
     setFileError(null);
     if (!f) return;
     if (f.size > MAX_SOURCE_BYTES) {
-      setFileError("That file is over 60 MB. Choose a shorter recording: a voicemail message is 2 minutes at most.");
+      setFileError("That file is over 25 MB. Choose a shorter recording: a voicemail message is 2 minutes at most.");
       return;
     }
     setPreparing(true);
