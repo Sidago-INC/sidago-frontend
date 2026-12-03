@@ -1,5 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { Flame, Headphones, Info, ListOrdered, Loader2, Pause, PhoneMissed, PhoneOutgoing, TriangleAlert, type LucideIcon } from "lucide-react";
+import {
+  Flame,
+  Headphones,
+  Info,
+  ListOrdered,
+  Loader2,
+  Pause,
+  PhoneMissed,
+  PhoneOff,
+  PhoneOutgoing,
+  TriangleAlert,
+  Voicemail,
+  type LucideIcon,
+} from "lucide-react";
 import type { DialerController } from "../_lib/useDialer";
 import { SKIP_REASON, automaticResultLabel } from "../_lib/dialerMessages";
 import {
@@ -36,6 +49,14 @@ const TONE: Record<string, string> = {
   amber: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
   red: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200",
   blue: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200",
+};
+
+// An icon with every result label, so the kind of result does not rest on colour.
+const TONE_ICON: Record<string, LucideIcon> = {
+  grey: PhoneMissed,
+  amber: TriangleAlert,
+  red: PhoneOff,
+  blue: Voicemail,
 };
 
 // The look of the hero per stage: calm while things are on their way, green
@@ -162,9 +183,9 @@ export function DialerWaitingView({
           <button
             type="button"
             onClick={onOpenHot}
-            className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-500"
+            className="dialer-focus mt-5 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-500"
           >
-            <Flame className="h-4 w-4" /> {hotCount} Hot {hotCount === 1 ? "lead is" : "leads are"} due today: call them yourself
+            <Flame aria-hidden="true" className="h-4 w-4" /> {hotCount} Hot {hotCount === 1 ? "lead is" : "leads are"} due today: call them yourself
           </button>
         )}
       </section>
@@ -180,7 +201,15 @@ export function DialerWaitingView({
             </span>
           </header>
           {queue.length === 0 ? (
-            <p className="px-4 py-6 text-center text-sm text-slate-500 dark:text-gray-400">No leads waiting.</p>
+            <p data-testid="dialer-queue-empty" className="px-4 py-8 text-center text-sm text-slate-500 dark:text-gray-400">
+              {stage === "connecting_phone"
+                ? "No leads yet. They are sent once your phone is connected."
+                : stage === "loading_leads"
+                  ? "No leads yet. The dialer is choosing them now."
+                  : stage === "nothing_to_dial"
+                    ? "No leads in the dialer. The reason is above."
+                    : "No leads waiting in the dialer."}
+            </p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -243,26 +272,44 @@ export function DialerWaitingView({
 
         <section data-testid="auto-results" className="rounded-xl border border-slate-200 bg-white shadow-sm lg:col-span-2 dark:border-gray-800 dark:bg-gray-900">
           <header className="flex items-baseline gap-2 border-b border-slate-200 px-4 py-3 dark:border-gray-800">
-            <PhoneMissed className="h-4 w-4 self-center text-slate-500" />
+            <PhoneMissed aria-hidden="true" className="h-4 w-4 self-center text-slate-500" />
             <h3 className="text-sm font-bold text-slate-800 dark:text-gray-100">Calls nobody took</h3>
-            <span className="text-xs text-slate-500 dark:text-gray-400">logged automatically</span>
+            <span className="text-xs text-slate-500 dark:text-gray-400">
+              logged automatically{recent.length > 0 ? ` · latest ${recent.length}` : ""}
+            </span>
           </header>
           {recent.length === 0 ? (
-            <p className="px-4 py-6 text-center text-sm text-slate-500 dark:text-gray-400">None yet.</p>
+            <p data-testid="auto-results-empty" className="px-4 py-8 text-center text-sm text-slate-500 dark:text-gray-400">
+              Nothing logged yet. Calls that ring out, reach a machine or hit a bad number appear here by themselves.
+            </p>
           ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-gray-800">
+            // Newest first. A fixed column for the time keeps every row lined
+            // up, and the list scrolls inside the card instead of growing.
+            <ul className="max-h-[26rem] divide-y divide-slate-100 overflow-y-auto dark:divide-gray-800">
               {recent.map((r) => {
                 const label = automaticResultLabel(r);
+                const ResultIcon = TONE_ICON[label.tone];
                 return (
-                  <li key={r.id} data-testid="auto-result" data-dial-result={r.dialResult ?? ""} data-result-code={r.resultCode ?? ""} className="px-4 py-2 text-sm">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-xs tabular-nums text-slate-400">{clock(r.calledAt)}</span>
-                      <span className="font-semibold text-slate-800 dark:text-gray-100">{r.companySymbol ?? "—"}</span>
-                      <span className="truncate text-slate-600 dark:text-gray-300" title={r.leadName ?? ""}>
-                        {r.leadName ?? ""}
+                  <li
+                    key={r.id}
+                    data-testid="auto-result"
+                    data-dial-result={r.dialResult ?? ""}
+                    data-result-code={r.resultCode ?? ""}
+                    className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 px-4 py-2.5 text-sm"
+                  >
+                    <span className="pt-0.5 text-xs tabular-nums text-slate-500 dark:text-gray-400">{clock(r.calledAt)}</span>
+                    <div className="min-w-0">
+                      <div className="flex min-w-0 items-baseline gap-2">
+                        <span className="shrink-0 font-semibold text-slate-800 dark:text-gray-100">{r.companySymbol ?? "—"}</span>
+                        <span className="truncate text-slate-600 dark:text-gray-300" title={r.leadName ?? ""}>
+                          {r.leadName ?? ""}
+                        </span>
+                      </div>
+                      <span className={`mt-1 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium ${TONE[label.tone]}`}>
+                        <ResultIcon aria-hidden="true" className="h-3 w-3 shrink-0" />
+                        {label.text}
                       </span>
                     </div>
-                    <span className={`mt-1 inline-block rounded px-1.5 py-0.5 text-xs font-medium ${TONE[label.tone]}`}>{label.text}</span>
                   </li>
                 );
               })}

@@ -686,7 +686,11 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
         <main className="space-y-4 px-4 py-4 sm:px-4 sm:py-6">
           {dialerBar}
           {dialer.activeCall ? (
-            <p className="py-10 text-center text-sm text-slate-500 dark:text-gray-400">Opening the connected lead…</p>
+            // The call is live before the lead's details have loaded: show the
+            // live call card at once (timer, number, Hang up, Keypad). It sits
+            // in the same place as on the full page below, so React keeps the
+            // same card when the details arrive and nothing jumps.
+            <LiveCallCard dialer={dialer} lead={null} />
           ) : (
             <DialerWaitingView dialer={dialer} hotCount={hotLeads.length} onOpenHot={() => setHotOpen(true)} />
           )}
