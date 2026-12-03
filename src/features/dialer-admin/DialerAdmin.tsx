@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Download, RefreshCw, Trash2, Upload } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, CircleCheck, Clock, Download, Loader2, RefreshCw, Trash2, TriangleAlert, Upload } from "lucide-react";
 import {
   dialerAdminApi,
   type AgentAccount,
@@ -9,57 +9,15 @@ import {
   type DialerSettings,
   type Overview,
   type Recording,
+  type RecordingCheckRow,
+  type RecordingDialerState,
+  type VoicemailCheckReport,
   type VoicemailRule,
 } from "./_lib/dialerAdminApi";
-
-function errMessage(err: unknown): string {
-  if (err && typeof err === "object" && "message" in err) {
-    const m = (err as { message: string | string[] }).message;
-    return Array.isArray(m) ? m.join(", ") : m;
-  }
-  return "Something went wrong.";
-}
-
-const input =
-  "w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm text-slate-800 focus:border-blue-500 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100";
-const btn =
-  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-50";
-const primary = `${btn} bg-blue-600 text-white hover:bg-blue-500`;
-const ghost = `${btn} border border-slate-300 text-slate-700 hover:bg-slate-100 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800`;
-const th = "px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-gray-400";
-const td = "px-3 py-2 align-top text-sm text-slate-700 dark:text-gray-200";
-
-function Section({ title, hint, children, actions }: { title: string; hint?: string; children: ReactNode; actions?: ReactNode }) {
-  return (
-    <section
-      data-testid={`section-${title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`}
-      className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-gray-800 dark:bg-gray-900"
-    >
-      <div className="mb-3 flex flex-wrap items-start gap-2">
-        <div className="flex-1">
-          <h2 className="text-base font-bold text-slate-900 dark:text-gray-100">{title}</h2>
-          {hint && <p className="mt-0.5 text-sm text-slate-500 dark:text-gray-400">{hint}</p>}
-        </div>
-        {actions}
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function Pill({ ok, children }: { ok: boolean; children: ReactNode }) {
-  return (
-    <span
-      className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-        ok
-          ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
-          : "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
-      }`}
-    >
-      {children}
-    </span>
-  );
-}
+import { NEEDED_FORMAT, prepareRecording, type PreparedRecording } from "./_lib/wavConvert";
+import { Pill, Section, Stat, btn, errMessage, ghost, input, primary, td, th } from "./_components/adminUi";
+import { LiveSection } from "./_components/LiveSection";
+import { UndialableLeadsSection } from "./_components/UndialableLeadsSection";
 
 /**
  * Dialer admin (managers and admins — dialer.manage). Per-brand dialing switch
@@ -146,9 +104,11 @@ export function DialerAdmin() {
         </div>
       )}
 
+      <LiveSection />
       {overview && <StatusSection o={overview} />}
       {overview && <BrandSettingsSection brands={overview.brands} act={act} />}
       <BatchesSection batches={batches} />
+      {overview && <UndialableLeadsSection brands={overview.brands.filter((b) => b.isActive)} />}
       <AgentsSection agents={agents} act={act} />
       {overview && <NumbersSection numbers={numbers} brands={overview.brands} act={act} />}
       {overview && (
@@ -157,8 +117,11 @@ export function DialerAdmin() {
           brands={overview.brands}
           agents={agents}
           storageConfigured={overview.storageConfigured}
+          autoload={Boolean(overview.voicemailAutoload)}
+          lastCheck={overview.voicemailCheck ?? null}
           act={act}
           onError={setError}
+          onNotice={setNotice}
         />
       )}
       {overview && <RulesSection brands={overview.brands} onError={setError} onNotice={setNotice} />}
@@ -178,6 +141,15 @@ function StatusSection({ o }: { o: Overview }) {
         <Pill ok={o.webhooksConfigured}>{o.webhooksConfigured ? "Webhooks secured" : "Webhook secret / IPs not set"}</Pill>
         <Pill ok={o.storageConfigured}>{o.storageConfigured ? "Voicemail storage ready" : "Voicemail storage not set"}</Pill>
       </div>
+      {o.testPhonesOnly && (
+        <p data-testid="test-phones-note" className="mt-3 flex items-start gap-2 rounded-lg bg-orange-50 px-3 py-2 text-sm font-medium text-orange-900 dark:bg-orange-950/40 dark:text-orange-100">
+          <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>
+            Staging: only the test phones are dialed. Every number the dialer calls is replaced by one of them
+            {o.testPhones && o.testPhones.length > 0 ? ` (${o.testPhones.join(", ")})` : ""}. No lead's own number rings.
+          </span>
+        </p>
+      )}
       <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Last results sync" value={o.lastSync ? new Date(o.lastSync.at).toLocaleTimeString() : "never"} sub={o.lastSync ? `${o.lastSync.read} calls read, ${o.lastSync.errors} errors` : undefined} />
         <Stat label="Dialer calls today" value={String(count(o.health.callsToday))} sub={o.health.callsToday.map((r) => `${r.dialResult} ${r.n}`).join(" · ")} />
@@ -188,16 +160,6 @@ function StatusSection({ o }: { o: Overview }) {
         <Stat label="Pushes (24h)" value={String(count(o.health.attemptsLast24h))} sub={o.health.attemptsLast24h.map((r) => `${r.status} ${r.n}`).join(" · ")} />
       </div>
     </Section>
-  );
-}
-
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="rounded-lg border border-slate-200 p-3 dark:border-gray-800">
-      <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-gray-400">{label}</div>
-      <div className="mt-1 text-lg font-bold text-slate-900 dark:text-gray-100">{value}</div>
-      {sub && <div className="mt-0.5 text-xs text-slate-500 dark:text-gray-400">{sub}</div>}
-    </div>
   );
 }
 
@@ -253,7 +215,10 @@ function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {field("VICIdial campaign", <input data-testid={`brand-${brand.code}-campaign`} className={input} value={s.campaignId} onChange={(e) => set("campaignId", e.target.value)} />)}
         {field("VICIdial list ID", <input data-testid={`brand-${brand.code}-list`} className={input} value={s.listId} onChange={(e) => set("listId", e.target.value)} />)}
-        {field("Leads queued per Ready agent", <input type="number" min={1} max={50} className={input} value={s.leadsPerReadyAgent} onChange={(e) => set("leadsPerReadyAgent", Number(e.target.value))} />)}
+        {field(
+          "Leads kept in the dialer per ready agent (0 = set automatically from lines per agent)",
+          <input type="number" min={0} max={50} step={1} data-testid={`brand-${brand.code}-leads-per-agent`} className={input} value={s.leadsPerReadyAgent} onChange={(e) => set("leadsPerReadyAgent", Number(e.target.value))} />,
+        )}
         {field("Voicemails per contact (cap)", <input type="number" min={0} max={20} className={input} value={s.voicemailCapPerContact} onChange={(e) => set("voicemailCapPerContact", Number(e.target.value))} />)}
         {field("Calling from (local)", <input type="time" data-testid={`brand-${brand.code}-window-start`} className={input} value={s.callingWindowStart} onChange={(e) => set("callingWindowStart", e.target.value)} />)}
         {field("Calling until (local)", <input type="time" data-testid={`brand-${brand.code}-window-end`} className={input} value={s.callingWindowEnd} onChange={(e) => set("callingWindowEnd", e.target.value)} />)}
@@ -265,7 +230,33 @@ function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: 
           {field("Most lines per free agent", <input type="number" min={1} max={10} step={0.5} data-testid={`brand-${brand.code}-max-lines`} className={input} value={s.maxLinesPerAgent} onChange={(e) => set("maxLinesPerAgent", Number(e.target.value))} />)}
           {field("Ring time before giving up (s)", <input type="number" min={15} max={60} data-testid={`brand-${brand.code}-ring`} className={input} value={s.ringSeconds} onChange={(e) => set("ringSeconds", Number(e.target.value))} />)}
           {field("Most leads per agent per day (0 = no limit)", <input type="number" min={0} max={5000} data-testid={`brand-${brand.code}-daily-cap`} className={input} value={s.dailyLeadsPerAgent ?? 0} onChange={(e) => set("dailyLeadsPerAgent", Number(e.target.value))} />)}
+          {brand.settings.droppedCallLimitPercent !== undefined &&
+            field(
+              "Dropped-call limit shown in the live view (%)",
+              <input type="number" min={0.1} max={50} step={0.1} data-testid={`brand-${brand.code}-dropped-limit`} className={input} value={s.droppedCallLimitPercent ?? 2.5} onChange={(e) => set("droppedCallLimitPercent", Number(e.target.value))} />,
+            )}
         </div>
+        {brand.settings.gentleSingleAgent !== undefined && (
+          <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-gray-200">
+            <input
+              type="checkbox"
+              className="mt-0.5"
+              data-testid={`brand-${brand.code}-gentle`}
+              checked={Boolean(s.gentleSingleAgent)}
+              onChange={(e) => set("gentleSingleAgent", e.target.checked)}
+            />
+            <span>
+              <b>Gentler dialing with one agent.</b> While only one agent is dialing, the dialer rings one line at a time
+              for them, so two people cannot answer at once and one be hung up on. It goes back to the lines set above as
+              soon as a second agent is ready.
+            </span>
+          </label>
+        )}
+        <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
+          Leads kept per agent at 0 lets the dialer decide from the lines per agent, so a change to the lines needs no
+          second change here. The dropped-call limit only decides when the live view says "over the limit"; the limit
+          the dialer itself keeps to is set on the VICIdial campaign, so keep the two equal.
+        </p>
         <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
           The dialer rings several leads at once for each free agent, because most calls are not answered. VICIdial
           adjusts how many by itself from the live answer rate, never above the number set here, and slows down before
@@ -420,128 +411,354 @@ function NumbersSection({ numbers, brands, act }: { numbers: CallerIdNumber[]; b
 }
 
 // ── Voicemail recordings ────────────────────────────────────────────────────
+// The backend takes up to 10 MB. The chosen file may be bigger than that (it
+// is converted to a much smaller WAV first), but not without limit.
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_SOURCE_BYTES = 60 * 1024 * 1024;
+
+/** Where one approved recording stands in the dialer, in words, with an icon: never by colour alone. */
+const DIALER_STATE: Record<RecordingDialerState, { label: string; detail: string; tone: "ok" | "wait" | "bad" }> = {
+  loaded: { label: "In the dialer", detail: "The file is there and is played.", tone: "ok" },
+  waiting: { label: "Just arrived", detail: "In the dialer's store; it is used in a couple of minutes.", tone: "wait" },
+  missing: { label: "MISSING from the dialer", detail: "The file is not there. A machine that should get this message gets none.", tone: "bad" },
+  incomplete: { label: "INCOMPLETE in the dialer", detail: "The file there is shorter than the recording. It is not used.", tone: "bad" },
+  no_master_copy: { label: "MISSING, and no copy to send", detail: "Sidago has no stored copy of this recording. Upload it again.", tone: "bad" },
+};
+
+function DialerStateBadge({ row }: { row: RecordingCheckRow }) {
+  const s = DIALER_STATE[row.state] ?? { label: row.state, detail: "", tone: "bad" as const };
+  const Icon = s.tone === "ok" ? CircleCheck : s.tone === "wait" ? Clock : TriangleAlert;
+  const tone =
+    s.tone === "ok"
+      ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200"
+      : s.tone === "wait"
+        ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+        : "bg-red-600 text-white";
+  return (
+    <div data-testid="recording-dialer-state" data-state={row.state}>
+      <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold ${tone}`}>
+        <Icon aria-hidden="true" className="h-3.5 w-3.5" /> {s.label}
+      </span>
+      {s.detail && <div className="mt-1 max-w-[16rem] text-xs text-slate-500 dark:text-gray-400">{s.detail}</div>}
+      {row.action === "uploaded" && <div className="mt-1 text-xs text-slate-500 dark:text-gray-400">Sent to the dialer by this check.</div>}
+      {row.action === "upload_failed" && (
+        <div className="mt-1 max-w-[16rem] text-xs font-semibold text-red-700 dark:text-red-300">Could not be sent to the dialer{row.error ? `: ${row.error}` : "."}</div>
+      )}
+    </div>
+  );
+}
+
 function RecordingsSection({
   recordings,
   brands,
   agents,
   storageConfigured,
+  autoload,
+  lastCheck,
   act,
   onError,
+  onNotice,
 }: {
   recordings: Recording[];
   brands: BrandWithSettings[];
   agents: AgentAccount[];
   storageConfigured: boolean;
+  /** Approved recordings are sent to the dialer automatically, and "loaded" is set by the check. */
+  autoload: boolean;
+  /** The last comparison with the dialer's files that the server holds. */
+  lastCheck: VoicemailCheckReport | null;
   act: (fn: () => Promise<unknown>, done?: string) => Promise<void>;
   onError: (m: string) => void;
+  onNotice: (m: string) => void;
 }) {
   const [brandCode, setBrandCode] = useState(brands[0]?.code ?? "");
   const [agentUserId, setAgentUserId] = useState("");
   const [category, setCategory] = useState<"cold" | "non_cold">("cold");
   const [label, setLabel] = useState("");
+  // The chosen file, and what will really be uploaded: the file itself when it
+  // is already a correct WAV, otherwise the WAV it was converted to.
   const [file, setFile] = useState<File | null>(null);
+  const [prepared, setPrepared] = useState<PreparedRecording | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
+  // Bumped after an upload, to empty the file picker.
+  const [pickerKey, setPickerKey] = useState(0);
+  const pickSeq = useRef(0);
+  const [check, setCheck] = useState<VoicemailCheckReport | null>(lastCheck);
+  const [checking, setChecking] = useState(false);
+  useEffect(() => setCheck(lastCheck), [lastCheck]);
   const brandAgents = useMemo(
     () => agents.filter((a) => (a.brandCodes ?? "").split(", ").includes(brandCode)),
     [agents, brandCode],
   );
 
+  const chooseFile = async (f: File | null) => {
+    const seq = ++pickSeq.current;
+    setFile(f);
+    setPrepared(null);
+    setFileError(null);
+    if (!f) return;
+    if (f.size > MAX_SOURCE_BYTES) {
+      setFileError("That file is over 60 MB. Choose a shorter recording: a voicemail message is 2 minutes at most.");
+      return;
+    }
+    setPreparing(true);
+    try {
+      const ready = await prepareRecording(f);
+      if (seq !== pickSeq.current) return; // another file was chosen meanwhile
+      if (ready.blob.size > MAX_UPLOAD_BYTES) throw new Error("The recording is over 10 MB.");
+      setPrepared(ready);
+    } catch (err) {
+      if (seq !== pickSeq.current) return;
+      setFileError(err instanceof Error ? err.message : errMessage(err));
+    } finally {
+      if (seq === pickSeq.current) setPreparing(false);
+    }
+  };
+
   const upload = () =>
-    act(async () => {
-      if (!file) return;
-      const form = new FormData();
-      form.append("file", file);
-      form.append("brandCode", brandCode);
-      form.append("category", category);
-      if (agentUserId) form.append("agentUserId", agentUserId);
-      if (label) form.append("label", label);
-      await dialerAdminApi.uploadRecording(form);
-      setFile(null);
-      setLabel("");
-    }, "Recording uploaded — approve it, then copy it into VICIdial and mark it loaded");
+    act(
+      async () => {
+        if (!prepared) return;
+        const form = new FormData();
+        form.append("file", prepared.blob, prepared.fileName);
+        form.append("brandCode", brandCode);
+        form.append("category", category);
+        if (agentUserId) form.append("agentUserId", agentUserId);
+        if (label) form.append("label", label);
+        await dialerAdminApi.uploadRecording(form);
+        setFile(null);
+        setPrepared(null);
+        setLabel("");
+        setPickerKey((k) => k + 1);
+      },
+      autoload
+        ? "Recording uploaded. Approve it and it is sent to the dialer automatically."
+        : "Recording uploaded — approve it, then copy it into VICIdial and mark it loaded",
+    );
+
+  const approve = async (r: Recording) => {
+    // Approving and sending to the dialer are two steps. If only the second
+    // fails the recording is still approved, so the list is reloaded either
+    // way and the failure is reported afterwards.
+    const sent: { error: string | null } = { error: null };
+    await act(async () => {
+      const res = await dialerAdminApi.setRecordingStatus(r.id, "approved");
+      if (res.load && !res.load.ok) {
+        sent.error = `Approved, but the file could not be sent to the dialer${res.load.error ? `: ${res.load.error}` : "."} Click Check now to try again.`;
+      }
+    }, autoload ? "Approved and sent to the dialer. It shows as in the dialer after the next check, in about three minutes." : "Approved");
+    if (sent.error) onError(sent.error);
+  };
+
+  const checkNow = async () => {
+    setChecking(true);
+    try {
+      const res = await dialerAdminApi.runRecordingsCheck();
+      setCheck(res.check);
+      // With automatic loading the check may have changed "loaded": reload the
+      // list first (that clears the message line), then say what was found.
+      if (res.autoload) await act(async () => undefined);
+      if (res.check && !res.check.ok) onError(`The dialer's files could not be read: ${res.check.error ?? "no reason given"}`);
+      else if (res.check) onNotice(`Checked: ${res.check.loaded} of ${res.check.approved} approved recordings are in the dialer.`);
+    } catch (err) {
+      onError(errMessage(err));
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const checkRows = useMemo(() => {
+    const rows: RecordingCheckRow[] = check?.ok ? check.recordings : [];
+    return new Map<string, RecordingCheckRow>(rows.map((row): [string, RecordingCheckRow] => [row.id, row]));
+  }, [check]);
+  const approvedCount = recordings.filter((r) => r.status === "approved").length;
 
   return (
     <Section
       title="Voicemail recordings"
-      hint="Each agent's recorded voicemails, tagged cold or non-cold. A recording is only played once it is approved AND loaded in VICIdial's audio store (download it, upload it there under the VICIdial file name, then tick Loaded). Format: WAV, 8000 Hz, mono, 16-bit."
+      hint={`Each agent's recorded voicemails, tagged cold or non-cold. A recording is only played once it is approved and really in the dialer. Choose any M4A, MP3 or WAV recording: it is converted here to what the dialer needs (${NEEDED_FORMAT}) before it is uploaded.`}
+      actions={
+        <button type="button" className={ghost} onClick={checkNow} disabled={checking} data-testid="recordings-check-now">
+          {checking ? <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" /> : <RefreshCw aria-hidden="true" className="h-4 w-4" />}
+          {checking ? "Checking…" : "Check now"}
+        </button>
+      }
     >
       {!storageConfigured && (
         <p className="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
           Voicemail storage is not configured (VOICEMAIL_STORAGE_URL / VOICEMAIL_STORAGE_KEY), so uploads are disabled.
         </p>
       )}
-      <div className="mb-3 flex flex-wrap items-end gap-2">
-        <select className={`${input} w-32`} value={brandCode} onChange={(e) => { setBrandCode(e.target.value); setAgentUserId(""); }}>
+
+      {/* What the dialer really has, from the last check. */}
+      <div data-testid="recordings-check" data-checked={check ? "yes" : "no"} className="mb-3 space-y-2">
+        {!check && (
+          <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600 dark:bg-gray-800/60 dark:text-gray-300">
+            Not checked yet: nobody has compared the approved recordings with the files in the dialer. Click <b>Check now</b>.
+          </p>
+        )}
+        {check && !check.ok && (
+          <p role="alert" className="flex items-start gap-2 rounded-lg border-2 border-red-600 bg-red-50 px-3 py-2 text-sm font-medium text-red-900 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              The dialer&apos;s files could not be read at {new Date(check.at).toLocaleTimeString()}
+              {check.error ? `: ${check.error}` : "."} It is not known which recordings are in the dialer.
+            </span>
+          </p>
+        )}
+        {check && check.ok && check.notInDialer > 0 && (
+          <p role="alert" data-testid="recordings-missing" className="flex items-start gap-2 rounded-lg border-2 border-red-600 bg-red-50 px-3 py-2 text-sm font-semibold text-red-900 dark:border-red-500 dark:bg-red-950/40 dark:text-red-100">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              {check.notInDialer} of {check.approved} approved {check.approved === 1 ? "recording is" : "recordings are"} NOT in the dialer. A machine
+              that should get one of them gets no message. They are marked in the list below.
+            </span>
+          </p>
+        )}
+        {check && check.ok && (
+          <p className="text-sm text-slate-600 dark:text-gray-300">
+            Checked at {new Date(check.at).toLocaleString()}: {check.loaded} of {check.approved} approved{" "}
+            {check.approved === 1 ? "recording is" : "recordings are"} in the dialer
+            {check.waiting > 0 ? `, ${check.waiting} just arrived and will be used in a couple of minutes` : ""}.
+          </p>
+        )}
+        <p className="text-xs text-slate-500 dark:text-gray-400">
+          {autoload
+            ? "Automatic loading is on: approving a recording sends its file to the dialer, and “in the dialer” is set and cleared by the check, never by hand."
+            : "Automatic loading is off: after approving, copy the file into VICIdial under the VICIdial file name and tick Loaded. Check now tells you whether the file is really there; it changes nothing."}
+        </p>
+      </div>
+
+      <div className="mb-1 flex flex-wrap items-end gap-2">
+        <select aria-label="Brand" className={`${input} w-32`} value={brandCode} onChange={(e) => { setBrandCode(e.target.value); setAgentUserId(""); }}>
           {brands.map((b) => <option key={b.id} value={b.code}>{b.code}</option>)}
         </select>
-        <select className={`${input} w-48`} value={agentUserId} onChange={(e) => setAgentUserId(e.target.value)}>
+        <select aria-label="Agent" className={`${input} w-48`} value={agentUserId} onChange={(e) => setAgentUserId(e.target.value)}>
           <option value="">Brand pool (no agent)</option>
           {brandAgents.map((a) => <option key={a.userId} value={a.userId}>{a.fullName}</option>)}
         </select>
-        <select className={`${input} w-36`} value={category} onChange={(e) => setCategory(e.target.value as "cold" | "non_cold")}>
+        <select aria-label="Category" className={`${input} w-36`} value={category} onChange={(e) => setCategory(e.target.value as "cold" | "non_cold")}>
           <option value="cold">Cold</option>
           <option value="non_cold">Non-cold</option>
         </select>
-        <input className={`${input} w-48`} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (optional)" />
+        <input aria-label="Label" className={`${input} w-48`} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label (optional)" />
         <input
+          key={pickerKey}
           type="file"
-          accept=".wav,audio/wav"
+          aria-label="Recording file"
+          data-testid="recording-file"
+          accept=".wav,.m4a,.mp3,.mp4,.aac,.ogg,.webm,audio/*"
           className="text-sm"
-          onChange={(e) => {
-            const f = e.target.files?.[0] ?? null;
-            if (f && f.size > 10 * 1024 * 1024) { onError("The file is over 10 MB."); return; }
-            setFile(f);
-          }}
+          onChange={(e) => void chooseFile(e.target.files?.[0] ?? null)}
         />
-        <button type="button" className={primary} disabled={!file || !storageConfigured} onClick={upload}>
+        <button type="button" className={primary} disabled={!prepared || preparing || !storageConfigured} onClick={upload} data-testid="recording-upload">
           <Upload className="h-4 w-4" /> Upload
         </button>
       </div>
+      {/* What was read from the chosen file, before anything is uploaded. */}
+      <div aria-live="polite" data-testid="recording-prepared" className="mb-3 min-h-5 text-sm">
+        {preparing && file && (
+          <span className="inline-flex items-center gap-1.5 text-slate-600 dark:text-gray-300">
+            <Loader2 aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" /> Reading “{file.name}”…
+          </span>
+        )}
+        {prepared && file && (
+          <span className="inline-flex items-start gap-1.5 text-emerald-800 dark:text-emerald-200">
+            <CircleCheck aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>
+              Ready to upload: <b>{prepared.durationSeconds.toFixed(1)} seconds</b>.{" "}
+              {prepared.converted
+                ? `Converted from “${file.name}” to ${NEEDED_FORMAT}.`
+                : `“${file.name}” is already ${NEEDED_FORMAT}, so it is uploaded as it is.`}
+            </span>
+          </span>
+        )}
+        {fileError && (
+          <span role="alert" className="inline-flex items-start gap-1.5 font-medium text-red-700 dark:text-red-300">
+            <TriangleAlert aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{fileError}</span>
+          </span>
+        )}
+      </div>
+
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px]">
+        <table className="w-full min-w-[900px]">
           <thead>
             <tr className="border-b border-slate-200 dark:border-gray-800">
               <th className={th}>Brand / agent</th><th className={th}>Category</th><th className={th}>VICIdial file</th>
-              <th className={th}>Length</th><th className={th}>Status</th><th className={th}>Loaded in VICIdial</th><th className={th}></th>
+              <th className={th}>Length</th><th className={th}>Status</th><th className={th}>In the dialer</th><th className={th}></th>
             </tr>
           </thead>
           <tbody>
-            {recordings.map((r) => (
-              <tr key={r.id} className="border-b border-slate-100 dark:border-gray-800">
-                <td className={td}>
-                  <div className="font-semibold uppercase">{r.brandCode}</div>
-                  <div className="text-xs text-slate-500 dark:text-gray-400">{r.agentName ?? "Brand pool"}{r.label ? ` · ${r.label}` : ""}</div>
-                </td>
-                <td className={td}>{r.category === "non_cold" ? "Non-cold" : "Cold"}</td>
-                <td className={`${td} font-mono text-xs`}>{r.vicidialFile}</td>
-                <td className={td}>{r.durationSeconds ? `${Number(r.durationSeconds).toFixed(1)}s` : "—"}</td>
-                <td className={td}>{r.status}</td>
-                <td className={td}>
-                  <input type="checkbox" checked={Boolean(r.loadedInVicidialAt)} onChange={(e) => act(() => dialerAdminApi.setRecordingLoaded(r.id, e.target.checked))} />
-                </td>
-                <td className={`${td} whitespace-nowrap`}>
-                  <div className="flex flex-wrap gap-1">
-                    {r.status !== "approved" && (
-                      <button type="button" className={`${btn} bg-emerald-600 text-xs text-white`} onClick={() => act(() => dialerAdminApi.setRecordingStatus(r.id, "approved"), "Approved")}>Approve</button>
+            {recordings.map((r) => {
+              const row = checkRows.get(r.id);
+              const marked = Boolean(r.loadedInVicidialAt);
+              const approved = r.status === "approved";
+              const notThere = approved && row !== undefined && row.state !== "loaded" && row.state !== "waiting";
+              return (
+                <tr
+                  key={r.id}
+                  data-testid="recording-row"
+                  data-status={r.status}
+                  className={`border-b border-slate-100 dark:border-gray-800 ${notThere ? "bg-red-50/70 dark:bg-red-950/20" : ""}`}
+                >
+                  <td className={td}>
+                    <div className="font-semibold uppercase">{r.brandCode}</div>
+                    <div className="text-xs text-slate-500 dark:text-gray-400">{r.agentName ?? "Brand pool"}{r.label ? ` · ${r.label}` : ""}</div>
+                  </td>
+                  <td className={td}>{r.category === "non_cold" ? "Non-cold" : "Cold"}</td>
+                  <td className={`${td} font-mono text-xs`}>{r.vicidialFile}</td>
+                  <td className={td}>{r.durationSeconds ? `${Number(r.durationSeconds).toFixed(1)}s` : "—"}</td>
+                  <td className={td}>{r.status}</td>
+                  <td className={td}>
+                    {approved && row && <DialerStateBadge row={row} />}
+                    {approved && row && marked && row.state !== "loaded" && (
+                      <div className="mt-1 max-w-[16rem] text-xs font-semibold text-red-700 dark:text-red-300">
+                        Marked as loaded, but the file is not usable in the dialer.
+                      </div>
                     )}
-                    {r.status === "pending" && (
-                      <button type="button" className={`${ghost} text-xs`} onClick={() => act(() => dialerAdminApi.setRecordingStatus(r.id, "rejected"))}>Reject</button>
+                    {approved && !row && (
+                      <div className="text-xs text-slate-500 dark:text-gray-400">
+                        Not checked{marked ? " · marked as loaded" : " · not marked as loaded"}
+                      </div>
                     )}
-                    {r.status === "approved" && (
-                      <button type="button" className={`${ghost} text-xs`} onClick={() => act(() => dialerAdminApi.setRecordingStatus(r.id, "retired"))}>Retire</button>
+                    {!approved && <span className="text-xs text-slate-500 dark:text-gray-400">Not approved: never played</span>}
+                    {!autoload && (
+                      <label className="mt-1 flex items-center gap-1.5 text-xs text-slate-600 dark:text-gray-300">
+                        <input type="checkbox" checked={marked} onChange={(e) => act(() => dialerAdminApi.setRecordingLoaded(r.id, e.target.checked))} />
+                        Loaded (ticked by hand)
+                      </label>
                     )}
-                    <button type="button" className={`${ghost} text-xs`} onClick={() => dialerAdminApi.downloadRecording(r).catch((e) => onError(errMessage(e)))}>
-                      <Download className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            ))}
+                  </td>
+                  <td className={`${td} whitespace-nowrap`}>
+                    <div className="flex flex-wrap gap-1">
+                      {r.status !== "approved" && (
+                        <button type="button" className={`${btn} bg-emerald-600 text-xs text-white`} onClick={() => approve(r)}>Approve</button>
+                      )}
+                      {r.status === "pending" && (
+                        <button type="button" className={`${ghost} text-xs`} onClick={() => act(() => dialerAdminApi.setRecordingStatus(r.id, "rejected"))}>Reject</button>
+                      )}
+                      {r.status === "approved" && (
+                        <button type="button" className={`${ghost} text-xs`} onClick={() => act(() => dialerAdminApi.setRecordingStatus(r.id, "retired"))}>Retire</button>
+                      )}
+                      <button type="button" className={`${ghost} text-xs`} aria-label={`Download ${r.vicidialFile}.wav`} onClick={() => dialerAdminApi.downloadRecording(r).catch((e) => onError(errMessage(e)))}>
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
             {recordings.length === 0 && (
               <tr><td className={td} colSpan={7}>No recordings yet. Until there are some, machines get no message (and it shows as a skipped drop).</td></tr>
             )}
           </tbody>
         </table>
       </div>
+      {approvedCount === 0 && recordings.length > 0 && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">No recording is approved yet, so machines get no message.</p>
+      )}
     </Section>
   );
 }
@@ -639,6 +856,9 @@ const SKIP_TEXT: Record<string, string> = {
   no_caller_id: "no caller ID free",
   duplicate: "already being dialled",
   agent_stopped: "agent stopped while sending (taken back)",
+  no_open_timezone: "no time zone inside calling hours",
+  window_closing_soon: "calling hours about to close",
+  send_failed_recently: "refused by the dialer a moment ago",
 };
 
 function BatchesSection({ batches }: { batches: DialerBatch[] }) {

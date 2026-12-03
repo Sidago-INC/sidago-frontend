@@ -16,7 +16,150 @@ export type DialerSettings = {
   ringSeconds: number;
   /** Most leads the dialer sends for one agent in a day. 0 = no limit. */
   dailyLeadsPerAgent: number;
+  /**
+   * The dropped-call limit the live view measures against, in percent of
+   * answered calls. Display only: VICIdial enforces its own campaign limit.
+   * Absent on a backend older than the live view.
+   */
+  droppedCallLimitPercent?: number;
+  /** Gentler dialing with one agent: one line while only one agent is dialing. Absent on an older backend. */
+  gentleSingleAgent?: boolean;
 };
+
+// ── Live manager view (GET /dialer/admin/live) ──────────────────────────────
+export type LiveAgentState = "starting" | "ready" | "on_call" | "paused";
+
+export type LiveAgent = {
+  userId: string;
+  name: string | null;
+  slug: string | null;
+  state: LiveAgentState;
+  /** When they entered that state (ISO); null if the backend restarted since. */
+  since: string | null;
+  sessionStartedAt: string;
+  lastHeartbeatAt: string | null;
+  /** False when their dialer page has been quiet for 2 minutes: the dialer sends them no leads. */
+  pageAlive: boolean;
+  leadsWaiting: number;
+};
+
+/** Calls by what the line did, with the two rates. Rates are percentages with one decimal, or null with nothing to divide by. */
+export type LiveStats = {
+  /** Calls that got a result from the phone network (everything below except failed). */
+  placed: number;
+  connected: number;
+  noAnswer: number;
+  busy: number;
+  machine: number;
+  badNumber: number;
+  /** A person answered and no agent was free. */
+  dropped: number;
+  failed: number;
+  /** connected + dropped. */
+  answered: number;
+  /** answered / placed. */
+  answerRate: number | null;
+  /** dropped / answered. */
+  droppedRate: number | null;
+  overDroppedLimit: boolean;
+};
+
+export type LiveBrand = {
+  brand: string;
+  brandId: string;
+  dialingEnabled: boolean;
+  agents: LiveAgent[];
+  /** Every lead of the brand waiting in the dialer. */
+  leadsWaiting: number;
+  droppedCallLimitPercent: number;
+  lines: {
+    configured: number;
+    gentleSingleAgent: boolean;
+    /** What this backend last set on the campaign; null if it has set none since it started. */
+    inForce: number | null;
+    /** Held to one line because only one agent is dialing. */
+    gentle: boolean;
+  };
+  today: LiveStats;
+  last30Minutes: LiveStats;
+};
+
+export type LiveView = { ok: boolean; at: string; recentMinutes: number; brands: LiveBrand[] };
+
+// ── Leads the dialer can never call (GET /dialer/admin/undialable-leads) ────
+export type UndialableReason = "has_extension" | "invalid_number" | "timezone_unknown" | "timezone_international";
+
+export type UndialableLead = {
+  leadId: string;
+  fullName: string | null;
+  companyName: string | null;
+  companySymbol: string | null;
+  agentUserId: string;
+  agentName: string | null;
+  /** The number the dialer would use next. */
+  phone: string | null;
+  extension: string | null;
+  timezone: string;
+  /** The first of `reasons`. */
+  reason: UndialableReason | null;
+  reasons: UndialableReason[];
+};
+
+export type UndialableAgentCount = {
+  agentUserId: string;
+  agentName: string | null;
+  total: number;
+  hasExtension: number;
+  invalidNumber: number;
+  timezoneUnknown: number;
+  timezoneInternational: number;
+};
+
+export type UndialableLeadsPage = {
+  ok: boolean;
+  brand: string;
+  page: number;
+  pageSize: number;
+  total: number;
+  leads: UndialableLead[];
+  /** Always the whole brand, whatever the filter. */
+  agents: UndialableAgentCount[];
+};
+
+// ── Voicemail recordings against what the dialer really has ─────────────────
+export type RecordingDialerState = "loaded" | "waiting" | "missing" | "incomplete" | "no_master_copy";
+
+export type RecordingCheckRow = {
+  id: string;
+  brandCode: string;
+  category: string;
+  label: string | null;
+  agentName: string | null;
+  vicidialFile: string;
+  state: RecordingDialerState;
+  wasLoaded: boolean;
+  isLoaded: boolean;
+  action: "none" | "marked_loaded" | "unmarked" | "uploaded" | "upload_failed";
+  error: string | null;
+};
+
+export type VoicemailCheckReport = {
+  at: string;
+  trigger: "tick" | "manual" | "approval";
+  /** Automatic loading on: the check also marks, unmarks and sends files. Off: it only reports. */
+  autoload: boolean;
+  /** False when the dialer's files could not be read; then `error` says why and nothing was changed. */
+  ok: boolean;
+  error: string | null;
+  approved: number;
+  loaded: number;
+  waiting: number;
+  /** missing + incomplete + no_master_copy */
+  notInDialer: number;
+  recordings: RecordingCheckRow[];
+};
+
+export type VoicemailCheckReply = { ok: boolean; autoload: boolean; check: VoicemailCheckReport | null };
 
 /** One run of the feeder that sent (or took back) leads, with what happened to them. */
 export type DialerBatch = {
@@ -54,6 +197,13 @@ export type Overview = {
   resultsSourceConfigured: boolean;
   webhooksConfigured: boolean;
   storageConfigured: boolean;
+  /** Staging: every dialed number is replaced by one of `testPhones`. */
+  testPhonesOnly?: boolean;
+  testPhones?: string[];
+  /** Approved recordings are sent to the dialer automatically (DIALER_VOICEMAIL_AUTOLOAD). */
+  voicemailAutoload?: boolean;
+  /** The last comparison of approved recordings with the dialer's files; null before the first. */
+  voicemailCheck?: VoicemailCheckReport | null;
   lastSync: { at: string; read: number; errors: number; outcomes: Record<string, number> } | null;
   health: {
     attemptsLast24h: Array<{ status: string; n: number }>;
@@ -121,6 +271,30 @@ export const dialerAdminApi = {
     api.put(`${BASE}/settings/${encodeURIComponent(brandCode)}`, patch),
   batches: (limit = 20): Promise<{ batches: DialerBatch[] }> => api.get(`${BASE}/batches?limit=${limit}`),
 
+  /** Who is dialing, leads waiting, today's counts and the two rates, per brand. Cheap: safe to refresh every few seconds. */
+  live: (): Promise<LiveView> => api.get(`${BASE}/live`),
+
+  /** General leads the dialer always skips, with why. Paged. */
+  undialableLeads: (q: {
+    brandCode: string;
+    agentUserId?: string;
+    reason?: UndialableReason;
+    page?: number;
+    pageSize?: number;
+  }): Promise<UndialableLeadsPage> => {
+    const params = new URLSearchParams({ brandCode: q.brandCode });
+    if (q.agentUserId) params.set("agentUserId", q.agentUserId);
+    if (q.reason) params.set("reason", q.reason);
+    if (q.page) params.set("page", String(q.page));
+    if (q.pageSize) params.set("pageSize", String(q.pageSize));
+    return api.get(`${BASE}/undialable-leads?${params.toString()}`);
+  },
+
+  /** The last check of approved recordings against the dialer's files. */
+  recordingsCheck: (): Promise<VoicemailCheckReply> => api.get(`${BASE}/recordings/check`),
+  /** Check now. With automatic loading on it also marks, unmarks and sends files. */
+  runRecordingsCheck: (): Promise<VoicemailCheckReply> => api.post(`${BASE}/recordings/check`, {}),
+
   agents: (): Promise<{ agents: AgentAccount[] }> => api.get(`${BASE}/agents`),
   upsertAgent: (body: {
     userId: string;
@@ -139,7 +313,11 @@ export const dialerAdminApi = {
 
   recordings: (): Promise<{ recordings: Recording[] }> => api.get(`${BASE}/recordings`),
   uploadRecording: (form: FormData) => postMultipart<{ recording: Recording }>(`${BASE}/recordings`, form),
-  setRecordingStatus: (id: string, status: Recording["status"]) =>
+  /** With automatic loading on, approving also sends the file to the dialer: `load` says whether that worked. */
+  setRecordingStatus: (
+    id: string,
+    status: Recording["status"],
+  ): Promise<{ ok: boolean; recording: Recording | null; load?: { ok: boolean; error: string | null } }> =>
     api.patch(`${BASE}/recordings/${id}/status`, { status }),
   setRecordingLoaded: (id: string, loaded: boolean) =>
     api.patch(`${BASE}/recordings/${id}/loaded`, { loaded }),
