@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
-import { motion, useReducedMotion } from "framer-motion";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Grip, PhoneCall, PhoneOff } from "lucide-react";
 import type { QueueLead } from "../_lib/apiTypes";
 import type { DialerController } from "../_lib/useDialer";
@@ -15,6 +16,53 @@ const ZONES: Record<string, string> = {
 function elapsed(fromIso: string): string {
   const s = Math.max(0, Math.floor((Date.now() - Date.parse(fromIso)) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+// The keypad's natural width (17rem), kept clear of every viewport edge.
+const PAD_WIDTH = 272;
+const PAD_GAP = 8; // between the Keypad button and the popup
+const PAD_MARGIN = 12; // kept free around the popup
+const BOTTOM_SHEET_BREAKPOINT = 480;
+
+type PadPlacement = { left: number; top: number; width: number; origin: string };
+
+/**
+ * Where the keypad popup hangs: a fixed layer anchored to the Keypad button,
+ * right edges aligned, just below it. It flips above when there is no room
+ * below and is clamped into the viewport; on phone-width screens it becomes a
+ * centred bottom sheet. Run again on open, resize and scroll.
+ */
+function placePad(button: HTMLElement, pad: HTMLElement | null): PadPlacement {
+  const rect = button.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  // Zoomed text can shrink the viewport: never let the pad be wider than it.
+  const width = Math.min(PAD_WIDTH, Math.max(0, vw - PAD_MARGIN * 2));
+  const height = pad?.offsetHeight ?? 0;
+
+  if (vw < BOTTOM_SHEET_BREAKPOINT) {
+    // Phones: reachable by thumb, centred, still above every edge.
+    return {
+      left: Math.round((vw - width) / 2),
+      top: Math.max(PAD_MARGIN, Math.round(vh - height - PAD_MARGIN)),
+      width,
+      origin: "origin-bottom",
+    };
+  }
+
+  const left = Math.round(Math.min(Math.max(PAD_MARGIN, rect.right - width), vw - width - PAD_MARGIN));
+  const below = Math.round(rect.bottom + PAD_GAP);
+  if (height > 0 && below + height > vh - PAD_MARGIN) {
+    // No room below: hang it from the top edge of the button, else clamp to the viewport.
+    const above = Math.round(rect.top - PAD_GAP - height);
+    return {
+      left,
+      top: above >= PAD_MARGIN ? above : Math.max(PAD_MARGIN, vh - height - PAD_MARGIN),
+      width,
+      origin: above >= PAD_MARGIN ? "origin-bottom-right" : "origin-top-right",
+    };
+  }
+  return { left, top: below, width, origin: "origin-top-right" };
 }
 
 // 48 px tall: the two controls an agent reaches for mid-conversation.
@@ -44,6 +92,79 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
   useEffect(() => {
     if (padEnded) setPadOpen(false);
   }, [padEnded]);
+
+  // The pad is a floating popup anchored to its button, not a block in the card.
+  const keypadButtonRef = useRef<HTMLButtonElement>(null);
+  const padRef = useRef<HTMLDivElement>(null);
+  const [padPlacement, setPadPlacement] = useState<PadPlacement | null>(null);
+  // True once the closing animation is over, so the inline error appears only
+  // after the popup (which shows the same error) has gone.
+  const [padSettled, setPadSettled] = useState(true);
+  useEffect(() => {
+    if (padOpen) setPadSettled(false);
+  }, [padOpen]);
+
+  useLayoutEffect(() => {
+    if (!padOpen) return;
+    const button = keypadButtonRef.current;
+    if (!button) return;
+    const place = () => setPadPlacement(placePad(button, padRef.current));
+    place();
+    window.addEventListener("resize", place);
+    // Capture phase also hears inner scroll containers, not just the page.
+    window.addEventListener("scroll", place, true);
+    // An error line inside the pad changes its height: keep it in the viewport.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    if (observer && padRef.current) observer.observe(padRef.current);
+    return () => {
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+      observer?.disconnect();
+    };
+  }, [padOpen]);
+
+  // Focus follows the pad in, and goes back to its button when the pad closes.
+  const padWasOpen = useRef(false);
+  useEffect(() => {
+    if (padOpen && !padEnded) {
+      padWasOpen.current = true;
+      const frame = requestAnimationFrame(() => {
+        padRef.current?.querySelector<HTMLButtonElement>('[data-testid="dialer-key-1"]')?.focus({ preventScroll: true });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!padWasOpen.current) return;
+    padWasOpen.current = false;
+    // After Hang up the button is disabled and would refuse focus. If the agent
+    // dismissed the pad by clicking elsewhere, leave focus on what they clicked.
+    const focusLeftInPad =
+      !!padRef.current?.contains(document.activeElement) || document.activeElement === document.body;
+    if (!padEnded && focusLeftInPad) keypadButtonRef.current?.focus({ preventScroll: true });
+  }, [padOpen, padEnded]);
+
+  // Escape, or a press anywhere outside the pad and its button, closes it. The
+  // pad is non-modal: the rest of the card stays clickable while it is open.
+  useEffect(() => {
+    if (!padOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPadOpen(false);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (padRef.current?.contains(target)) return;
+      // The button toggles itself on click; closing here would make it reopen.
+      if (keypadButtonRef.current?.contains(target)) return;
+      setPadOpen(false);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [padOpen]);
+
   useEffect(() => {
     const id = setInterval(() => tick((n) => n + 1), 1000);
     return () => clearInterval(id);
@@ -100,6 +221,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
         <div className="ml-auto flex items-center gap-2">
           {/* Not tied to dialer.busy: the pad stays usable between presses. */}
           <button
+            ref={keypadButtonRef}
             type="button"
             onClick={() => setPadOpen((open) => !open)}
             data-testid="live-call-keypad"
@@ -139,12 +261,41 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
         </div>
       </div>
 
-      {padOpen && !padEnded && (
-        <div className="mt-3 flex justify-end">
-          <DialerKeypad digits={dialer.dtmfDigits} error={dialer.dtmfError} onPress={dialer.sendDtmf} />
-        </div>
+      {/* Rendered into <body>: position: fixed must not be trapped by the card's
+          entrance transform, and the pad may hang past the card's edges. */}
+      {createPortal(
+        <AnimatePresence onExitComplete={() => setPadSettled(true)}>
+          {padOpen && !padEnded && (
+            <motion.div
+              ref={padRef}
+              key="keypad-popup"
+              role="dialog"
+              aria-label="Keypad"
+              aria-modal="false"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.92, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={
+                reduceMotion
+                  ? { opacity: 0, transition: { duration: 0.12, ease: "easeIn" } }
+                  : { opacity: 0, scale: 0.92, y: -6, transition: { duration: 0.12, ease: "easeIn" } }
+              }
+              transition={reduceMotion ? { duration: 0.15 } : { type: "spring", stiffness: 420, damping: 30, mass: 0.9 }}
+              style={{
+                left: padPlacement?.left ?? 0,
+                top: padPlacement?.top ?? 0,
+                width: padPlacement?.width ?? PAD_WIDTH,
+              }}
+              className={`fixed z-50 max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-xl shadow-xl shadow-slate-900/20 ring-1 ring-blue-900/10 dark:shadow-black/60 dark:ring-white/15 ${
+                padPlacement?.origin ?? "origin-top-right"
+              }`}
+            >
+              <DialerKeypad digits={dialer.dtmfDigits} error={dialer.dtmfError} onPress={dialer.sendDtmf} />
+            </motion.div>
+          )}
+        </AnimatePresence>,
+        document.body,
       )}
-      {!padOpen && dialer.dtmfError && (
+      {!padOpen && padSettled && dialer.dtmfError && (
         <p role="alert" className="mt-2 text-right text-xs font-medium text-red-700 dark:text-red-300">
           Keypad: {dialer.dtmfError}
         </p>
