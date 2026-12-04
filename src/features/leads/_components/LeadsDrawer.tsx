@@ -1027,13 +1027,15 @@ export function LeadsDrawer({
               onChange={handleNotWorkedChange}
             />
           </div>
-          {/* Set by the server when an agent fixes the lead's numbers (new or
-              corrected number, added number, status / extension changed by
-              hand). Read-only. Phone Numbers card saves refetch the detail, and
-              so does the drawer's Save, so it updates in place. */}
+          {/* When the lead was actually fixed: the latest resolved 'fix' flag
+              (lead_flags.resolved_at) across every brand, from the server.
+              Not leads.phone_fixed_at, which only moves when a number changes —
+              a Fix Lead save with no phone change still lands here. Read-only.
+              Phone Numbers card saves refetch the detail, and so does the
+              drawer's Save, so it updates in place. */}
           <EditableField label="Lead Fixed Date">
             <TextInput
-              value={formatEasternDate(detailQuery.data?.lead.phoneFixedAt) || "-"}
+              value={formatEasternDate(detailQuery.data?.lead.leadFixedDate) || "-"}
               readOnly
               className="cursor-default bg-slate-100/80 text-xs font-semibold dark:bg-slate-900/50"
             />

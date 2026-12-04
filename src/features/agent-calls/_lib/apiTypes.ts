@@ -143,8 +143,15 @@ export type LeadDetailResponse = {
     counterF: number;
     counterFixes: number;
     /**
-     * "Lead Fixed Date": when an agent last fixed / corrected / added one of the
-     * lead's numbers (ISO, UTC), or null. Lead-wide - not brandState.lastFixedDate.
+     * "Lead Fixed Date": MAX(lead_flags.resolved_at) over the lead's resolved
+     * 'fix' flags, all brands (ISO, UTC), or null when never fixed. This is
+     * the date the Card Details shows - phone-specific `phoneFixedAt` below
+     * only moves when a number actually changes.
+     */
+    leadFixedDate?: string | null;
+    /**
+     * Phone-specific fix stamp (leads.phone_fixed_at), ISO UTC or null. Kept
+     * for older backends / callers; not what "Lead Fixed Date" renders.
      * Optional: an older backend does not send it.
      */
     phoneFixedAt?: string | null;
