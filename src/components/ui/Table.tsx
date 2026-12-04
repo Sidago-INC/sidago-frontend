@@ -92,6 +92,7 @@ export function Table<T>({
   emptyState,
   showTableWhenEmpty: _showTableWhenEmpty = false,
   showToolbarTitle = true,
+  showGroupPanel = true,
   headerContent,
   onRowClick,
 }: Props<T>) {
@@ -542,15 +543,17 @@ export function Table<T>({
           )}
           {headerContent}
 
-          <GroupPanel
-            groupRules={groupRules}
-            setGroupRules={setGroupRules}
-            showCounts={showCounts}
-            setShowCounts={setShowCounts}
-            selectableColumns={groupableColumns}
-            maxLevels={serverGrid ? MAX_SERVER_GROUP_LEVELS : undefined}
-            buttonClassName={TOOLBAR_BUTTON_CLASS}
-          />
+          {showGroupPanel && (
+            <GroupPanel
+              groupRules={groupRules}
+              setGroupRules={setGroupRules}
+              showCounts={showCounts}
+              setShowCounts={setShowCounts}
+              selectableColumns={groupableColumns}
+              maxLevels={serverGrid ? MAX_SERVER_GROUP_LEVELS : undefined}
+              buttonClassName={TOOLBAR_BUTTON_CLASS}
+            />
+          )}
 
           <FilterPanel
             filterItems={filterItems}

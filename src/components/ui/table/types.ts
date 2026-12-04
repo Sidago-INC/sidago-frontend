@@ -68,6 +68,11 @@ export type TableProps<T> = {
   /** @deprecated Toolbar/filters now always render when data is empty. */
   showTableWhenEmpty?: boolean;
   showToolbarTitle?: boolean;
+  /**
+   * Set false for grids that already group their own rows by company. The
+   * generic grouping control would nest a second hierarchy inside it.
+   */
+  showGroupPanel?: boolean;
   headerContent?: React.ReactNode;
   onRowClick?: (row: T) => void;
   title: string;
