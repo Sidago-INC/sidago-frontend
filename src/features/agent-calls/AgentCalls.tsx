@@ -38,6 +38,13 @@ import {
   notesAfterSave,
   notesToSubmit,
 } from "./_lib/outcomePayload";
+import {
+  emptyForm,
+  formAfterDetail,
+  formForLead,
+  formFromDetail,
+  type FormSlot,
+} from "./_lib/formState";
 import { MessageSquare, NotebookText } from "lucide-react";
 
 const QUEUE_REFETCH_MS = 90_000;
@@ -45,30 +52,6 @@ const QUEUE_REFETCH_MS = 90_000;
 // Legacy key from the MightyCall dialer era. The dialer is gone; clear any
 // value a mid-session browser is still holding so it cannot linger.
 const LEGACY_PENDING_OUTCOME_KEY = "agent-calls:pending-outcome";
-
-function emptyForm(): CallsFormState {
-  return {
-    email: "",
-    notes: "",
-    callBackDate: "",
-    leadType: "",
-    contactType: "",
-    notWorkAnymore: false,
-  };
-}
-
-function formFromDetail(d: LeadDetailResponse): CallsFormState {
-  // Notes always start empty. History is shown in the Notes History card; only
-  // text the agent types into Call Notes is submitted with an outcome.
-  return {
-    email: d.lead.email ?? "",
-    notes: "",
-    callBackDate: d.brandState.followUpDate ?? "",
-    leadType: d.brandState.leadType,
-    contactType: d.lead.contactType,
-    notWorkAnymore: d.lead.notWorkAnymore,
-  };
-}
 
 // A dialer call can connect a lead that is not in this agent's queue (another
 // agent's lead on the same brand). Build the queue-shaped record from its detail.
@@ -117,10 +100,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
   // The form is stored together with the lead it belongs to, and is only read
   // while that lead is on screen. A previous lead's values can never show or be
   // submitted for the lead that is now selected.
-  const [formSlot, setFormSlot] = useState<{
-    leadId: string;
-    values: CallsFormState;
-  } | null>(null);
+  const [formSlot, setFormSlot] = useState<FormSlot | null>(null);
   const [modal, setModal] = useState<CallsModalState | null>(null);
   const [queueLoading, setQueueLoading] = useState(true);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -230,10 +210,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
       : leads[currentIndex] ?? null;
   const currentLeadId = currentLead?.leadId;
   // Derived, so the form is empty on the first render after a lead change too.
-  const form: CallsFormState =
-    formSlot && formSlot.leadId === currentLeadId
-      ? formSlot.values
-      : emptyForm();
+  const form: CallsFormState = formForLead(formSlot, currentLeadId);
   // Detail for the lead on screen only; the previous lead's detail is ignored
   // until the new one has loaded.
   const activeDetail =
@@ -346,14 +323,9 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
         setDetail(res);
         setSelectedPhoneId(res.nextPhone?.id ?? null);
         const nextForm = formFromDetail(res);
-        // Keep a note the agent typed while this lead's details were loading.
-        setFormSlot((slot) => ({
-          leadId,
-          values: {
-            ...nextForm,
-            notes: slot && slot.leadId === leadId ? slot.values.notes : "",
-          },
-        }));
+        // Keep a note the agent typed while this lead's details were loading;
+        // text belonging to any other lead is dropped.
+        setFormSlot((slot) => formAfterDetail(slot, res));
         setCallBackDateError(
           getCallBackDateError(
             nextForm.callBackDate,
