@@ -243,7 +243,12 @@ export function DelistedLeads() {
           setSelectedLeadId(null);
           setModalState({ mode: "edit", row });
         }}
-        onRestore={(row) => setRestoreRow(row)}
+        onRestore={(row) => {
+          // Close the drawer before raising the restore confirm, so only one
+          // overlay and one backdrop are on screen at a time.
+          setSelectedLeadId(null);
+          setRestoreRow(row);
+        }}
         isRestoring={restoreMutation.isPending}
       />
 

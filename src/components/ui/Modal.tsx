@@ -12,6 +12,7 @@ type ModalAction = {
   label: string;
   onClick: () => void;
   variant?: "primary" | "secondary";
+  disabled?: boolean;
 };
 
 type ModalProps = {
@@ -158,9 +159,14 @@ export function Modal({
                   {secondaryAction && (
                     <Button
                       onClick={secondaryAction.onClick}
+                      disabled={secondaryAction.disabled}
                       className={`rounded-lg px-4 py-2 text-sm font-semibold ${actionClass(
                         secondaryAction.variant ?? "secondary",
-                      )}`}
+                      )} ${
+                        secondaryAction.disabled
+                          ? "cursor-not-allowed opacity-50"
+                          : ""
+                      }`}
                     >
                       {secondaryAction.label}
                     </Button>
@@ -169,9 +175,12 @@ export function Modal({
                   {primaryAction && (
                     <Button
                       onClick={primaryAction.onClick}
+                      disabled={primaryAction.disabled}
                       className={`rounded-lg px-4 py-2 text-sm font-semibold ${actionClass(
                         primaryAction.variant,
-                      )}`}
+                      )} ${
+                        primaryAction.disabled ? "cursor-not-allowed opacity-50" : ""
+                      }`}
                     >
                       {primaryAction.label}
                     </Button>

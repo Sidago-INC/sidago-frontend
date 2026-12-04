@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { Modal, Select, Textarea } from "@/components/ui";
+import { useEffect, useMemo, useState } from "react";
+import { CheckboxInput, Modal, Select, Textarea } from "@/components/ui";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { useLeadSelectSource } from "@/features/level-2-update/_lib/hooks";
 import {
@@ -22,15 +22,29 @@ type DelistLeadModalProps = {
 export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
   const [leadId, setLeadId] = useState("");
   const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const createDelisted = useCreateDelistedLead();
   const updateReason = useUpdateDelistedLeadReason();
   const leadSelectSource = useLeadSelectSource();
+
+  // The lead the user has picked, resolved back to its raw picker row so the
+  // company-wide effect can be named with the real company symbol/name rather
+  // than a truncated dropdown label.
+  const selectedLead = useMemo(() => {
+    if (!leadId) return null;
+    return (
+      leadSelectSource.browseItems.find((lead) => lead.id === leadId) ??
+      leadSelectSource.remoteItems.find((lead) => lead.id === leadId) ??
+      null
+    );
+  }, [leadId, leadSelectSource.browseItems, leadSelectSource.remoteItems]);
 
   // Reset the form each time the dialog opens for a different job.
   useEffect(() => {
     if (!state) return;
     setLeadId("");
     setReason(state.mode === "edit" ? (state.row.delistedReason ?? "") : "");
+    setConfirmed(false);
   }, [state]);
 
   if (!state) {
@@ -38,8 +52,9 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
   }
 
   const isEdit = state.mode === "edit";
+  const companyLabel = selectedLead?.companySymbol || "this company";
   const isSaving = createDelisted.isPending || updateReason.isPending;
-  const canSave = isEdit ? true : leadId !== "";
+  const canSave = isEdit ? true : leadId !== "" && confirmed;
 
   const save = async () => {
     if (isSaving || !canSave) return;
@@ -71,7 +86,7 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
           ? `The reason is shared by every lead at ${
               state.row.companyName || state.row.companySymbol || "this company"
             }.`
-          : "Every lead at the chosen lead's company moves to Delisted on every campaign and leaves the calling stream. Restore undoes it."
+          : "Delisting is company-wide: every lead at the company is removed from the calling stream on every campaign. Restore undoes it."
       }
       onClose={onClose}
       secondaryAction={{
@@ -82,6 +97,7 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
       primaryAction={{
         label: isSaving ? "Saving..." : isEdit ? "Save Reason" : "Delist Company",
         onClick: () => void save(),
+        disabled: !canSave || isSaving,
       }}
     >
       <div className="grid gap-4">
@@ -104,10 +120,47 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
             hasMore={leadSelectSource.hasMore}
             isLoadingMore={leadSelectSource.isLoadingMore}
             isSearching={leadSelectSource.isSearching}
-            onChange={(value) => setLeadId(String(value))}
+            onChange={(value) => {
+              setLeadId(String(value));
+              setConfirmed(false);
+            }}
             disabled={isSaving}
+            // The modal renders its backdrop at z-index 1000, above the
+            // dropdown's default layer. Without this, Headless UI portals the
+            // options panel to <body> and it lands *behind* the backdrop —
+            // greyed out and unclickable, which reads as "the leads never load".
+            optionsClassName="z-[1200]!"
           />
         )}
+
+        {!isEdit && selectedLead && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40">
+            <p className="font-semibold text-amber-900 dark:text-amber-200">
+              {selectedLead.companySymbol
+                ? `Company: ${selectedLead.companySymbol}`
+                : "Company: (no symbol)"}
+              {selectedLead.fullName ? ` — ${selectedLead.fullName}` : ""}
+            </p>
+            <p className="mt-1 text-amber-800 dark:text-amber-300">
+              Every lead at this company will be moved to Delisted on every
+              campaign and removed from the calling stream.
+            </p>
+          </div>
+        )}
+
+        {!isEdit && (
+          <CheckboxInput
+            label={
+              selectedLead
+                ? `I understand this delists every lead at ${companyLabel} on every campaign.`
+                : "I understand delisting is company-wide and affects every campaign."
+            }
+            checked={confirmed}
+            onChange={(event) => setConfirmed(event.target.checked)}
+            disabled={!selectedLead || isSaving}
+          />
+        )}
+
         <Textarea
           label="Reason"
           rows={4}
