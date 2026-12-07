@@ -204,6 +204,12 @@ function LeadTypeCell({
   return <TypeBadge value={value} kind="lead" />;
 }
 
+function omitKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record;
+  const { [key]: _removed, ...rest } = record;
+  return rest;
+}
+
 export function Level2Update() {
   const board = useLevel2Board();
 
@@ -225,6 +231,15 @@ export function Level2Update() {
   const [pendingEdits, setPendingEdits] = useState<
     Record<string, Partial<Level2UpdateRow>>
   >({});
+
+  // Local row id -> the shared draft it is being moved onto. While both exist,
+  // the board copy is hidden so the row is shown once, not twice.
+  const [promotedDrafts, setPromotedDrafts] = useState<Record<string, string>>(
+    {},
+  );
+  // Drafts this session has just created, newest first. They stay at the top
+  // of the board until a refresh, whatever order the server returns.
+  const [newestDraftIds, setNewestDraftIds] = useState<string[]>([]);
 
   const [editingRowId, setEditingRowId] = useState<string | null>(null);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
@@ -250,13 +265,40 @@ export function Level2Update() {
 
   // Local rows first: the board is newest-first and the Add Lead button sits
   // at the top, so a row being started stays under the cursor.
+  //
+  // A local row that has just been moved onto a shared draft stays on screen
+  // until its last values are saved. The draft already shows on the board by
+  // then, so hide that copy: the row must appear once, not twice.
+  const hiddenDraftIds = useMemo(
+    () =>
+      new Set(
+        Object.entries(promotedDrafts)
+          .filter(([localId]) => localRows.some((row) => row.id === localId))
+          .map(([, draftId]) => draftId),
+      ),
+    [localRows, promotedDrafts],
+  );
+  const orderedServerRows = useMemo(() => {
+    const rank = new Map(newestDraftIds.map((id, index) => [id, index]));
+    const rankOf = (id: string) => rank.get(id) ?? Number.POSITIVE_INFINITY;
+    // Stable sort: rows not created this session keep the server's order.
+    return [...serverRows].sort((a, b) => {
+      const ra = rankOf(a.id);
+      const rb = rankOf(b.id);
+      if (ra === rb) return 0;
+      return ra < rb ? -1 : 1;
+    });
+  }, [serverRows, newestDraftIds]);
   const rows = useMemo(
     () =>
-      [...localRows, ...serverRows].map((row) => {
+      [
+        ...localRows,
+        ...orderedServerRows.filter((row) => !hiddenDraftIds.has(row.id)),
+      ].map((row) => {
         const pending = pendingEdits[row.id];
         return pending ? { ...row, ...pending } : row;
       }),
-    [localRows, serverRows, pendingEdits],
+    [localRows, orderedServerRows, pendingEdits, hiddenDraftIds],
   );
 
   const extraLeadOptions = useMemo(
@@ -391,6 +433,13 @@ export function Level2Update() {
     // Moves the local row's values onto a shared draft and removes the local
     // row. Used for the new draft and for an existing one (the 409 path).
     const attachTo = async (draftId: string) => {
+      // From here on the board copy of this draft is hidden in favour of the
+      // local row, which still holds the values being saved.
+      setPromotedDrafts((current) => ({ ...current, [row.id]: draftId }));
+      setNewestDraftIds((current) => [
+        draftId,
+        ...current.filter((id) => id !== draftId),
+      ]);
       await sendUnsaved(draftId);
 
       // Wait for the board to actually contain the row before dropping the
@@ -405,7 +454,10 @@ export function Level2Update() {
         // keep going
       }
 
+      // Removing the local row and un-hiding the board copy happen in one
+      // update, so the row is never missing from the screen in between.
       setLocalRows((current) => current.filter((item) => item.id !== row.id));
+      setPromotedDrafts((current) => omitKey(current, row.id));
       setEditingRowId((current) => (current === row.id ? draftId : current));
     };
 
@@ -437,11 +489,13 @@ export function Level2Update() {
             );
             return;
           } catch (attachErr) {
+            setPromotedDrafts((current) => omitKey(current, row.id));
             showErrorToast(attachErr);
             return;
           }
         }
       }
+      setPromotedDrafts((current) => omitKey(current, row.id));
       showErrorToast(err);
     }
   };
