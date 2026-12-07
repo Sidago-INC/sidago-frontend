@@ -8,7 +8,9 @@ import {
   easternTodayDate,
   formatEasternTime,
   rangeToDateParams,
+  toDateParam,
 } from "@/lib/est";
+import { describeDateRange } from "@/lib/date-range-label";
 import { Panel } from "./Panel";
 import { useAgentCallDetails } from "../_lib/hooks";
 
@@ -44,20 +46,28 @@ export function AgentCallDetailsPanel({
   const totalPages = data?.meta?.total_pages ?? 1;
 
   const handleRangeChange = (range: DateRange | undefined) => {
-    setDateRange(range);
+    // Clear means "today": the list falls back to today anyway, so the picker
+    // must say so instead of going blank.
+    setDateRange(range ?? { from: easternTodayDate(), to: easternTodayDate() });
     setPage(1);
   };
+  const rangeText = describeDateRange(
+    startDate,
+    endDate,
+    toDateParam(easternTodayDate()),
+  ).text;
 
   return (
     <Panel
       title="Call Details"
-      subtitle="Individual call records for the selected date range"
+      subtitle={`Individual call records: ${rangeText}`}
       action={
-        <div className="w-64">
+        <div className="w-72">
           <DateRangePicker
             value={dateRange}
             onChange={handleRangeChange}
             placeholder="Select date range"
+            showPresets
           />
         </div>
       }
