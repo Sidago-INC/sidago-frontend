@@ -1,7 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckboxInput, Modal, Select, Textarea } from "@/components/ui";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
-import { useLeadSelectSource } from "@/features/level-2-update/_lib/hooks";
+import {
+  useLeadSelectSource,
+  type LeadPickerRow,
+} from "@/features/level-2-update/_lib/hooks";
 import {
   useCreateDelistedLead,
   useUpdateDelistedLeadReason,
@@ -27,22 +30,23 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
   const updateReason = useUpdateDelistedLeadReason();
   const leadSelectSource = useLeadSelectSource();
 
-  // The lead the user has picked, resolved back to its raw picker row so the
-  // company-wide effect can be named with the real company symbol/name rather
-  // than a truncated dropdown label.
-  const selectedLead = useMemo(() => {
-    if (!leadId) return null;
-    return (
-      leadSelectSource.browseItems.find((lead) => lead.id === leadId) ??
-      leadSelectSource.remoteItems.find((lead) => lead.id === leadId) ??
-      null
-    );
-  }, [leadId, leadSelectSource.browseItems, leadSelectSource.remoteItems]);
+  // The lead the user has picked, as its raw picker row, so the company-wide
+  // effect can be named with the real company symbol/name rather than a
+  // truncated dropdown label.
+  //
+  // Captured at the moment of the pick and held in state. It must not be
+  // re-derived from the picker's lists: the Select clears its search text as
+  // soon as an option is chosen, the search results empty out 300ms later, and
+  // a lead found by searching (the normal path with tens of thousands of
+  // leads) would stop resolving - which disabled the confirmation checkbox and
+  // left "Delist Company" impossible to press.
+  const [selectedLead, setSelectedLead] = useState<LeadPickerRow | null>(null);
 
   // Reset the form each time the dialog opens for a different job.
   useEffect(() => {
     if (!state) return;
     setLeadId("");
+    setSelectedLead(null);
     setReason(state.mode === "edit" ? (state.row.delistedReason ?? "") : "");
     setConfirmed(false);
   }, [state]);
@@ -121,7 +125,15 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
             isLoadingMore={leadSelectSource.isLoadingMore}
             isSearching={leadSelectSource.isSearching}
             onChange={(value) => {
-              setLeadId(String(value));
+              const nextId = String(value);
+              setLeadId(nextId);
+              // Resolve now, while the list the option came from is still
+              // loaded (search results or the browse pages).
+              setSelectedLead(
+                leadSelectSource.remoteItems.find((lead) => lead.id === nextId) ??
+                  leadSelectSource.browseItems.find((lead) => lead.id === nextId) ??
+                  null,
+              );
               setConfirmed(false);
             }}
             disabled={isSaving}
@@ -157,7 +169,9 @@ export function DelistLeadModal({ state, onClose }: DelistLeadModalProps) {
             }
             checked={confirmed}
             onChange={(event) => setConfirmed(event.target.checked)}
-            disabled={!selectedLead || isSaving}
+            // Gated on the pick itself, never on whether its row could be
+            // resolved: an unresolved row only loses the company name above.
+            disabled={leadId === "" || isSaving}
           />
         )}
 
