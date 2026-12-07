@@ -46,6 +46,7 @@ import {
   type FormSlot,
 } from "./_lib/formState";
 import { MessageSquare, NotebookText } from "lucide-react";
+import { formatEasternDate } from "@/lib/est";
 
 const QUEUE_REFETCH_MS = 90_000;
 
@@ -756,7 +757,10 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
               callBackDate={form.callBackDate}
               callBackDateError={callBackDateError}
               lastCalledDate={activeDetail?.brandState.lastCalledDate ?? ""}
-              lastFixedDate={activeDetail?.brandState.lastFixedDate ?? ""}
+              // Lead-wide (lead.leadFixedDate), not brandState.lastFixedDate:
+              // a Fix flag lives only on the brand that raised it, so the
+              // brand-scoped date stayed empty for every other brand's agent.
+              lastFixedDate={formatEasternDate(activeDetail?.lead.leadFixedDate)}
               onChangeCallBackDate={handleFollowUpDate}
             />
           </div>

@@ -56,6 +56,7 @@ import type { LeadPatchBody } from "@/features/backoffice-shared/use-update-lead
 import clsx from "clsx";
 import { LEAD_TYPE_VALUES } from "@/types/lead-type.types";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
+import { formatEasternDate } from "@/lib/est";
 import {
   formatCallsHistory,
   formatNotesHistory,
@@ -1490,9 +1491,12 @@ function CallLogDetailContent({
             className="cursor-default text-xs font-semibold focus:border-gray-300 dark:focus:border-gray-600"
           />
         </EditableField>
-        <EditableField label="Last Fixed Date">
+        {/* Lead-wide date (latest resolved Fix flag on any brand), the same
+            value the Leads drawer shows. brandState.lastFixedDate is scoped to
+            this brand and was empty whenever another brand raised the Fix. */}
+        <EditableField label="Lead Fixed Date">
           <TextInput
-            value={detail.brandState.lastFixedDate || "-"}
+            value={formatEasternDate(detail.lead.leadFixedDate) || "-"}
             readOnly
             tabIndex={-1}
             className="cursor-default text-xs font-semibold focus:border-gray-300 dark:focus:border-gray-600"

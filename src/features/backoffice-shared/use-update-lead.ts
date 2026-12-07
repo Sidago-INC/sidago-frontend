@@ -64,6 +64,10 @@ export function useUpdateLead() {
       qc.invalidateQueries({ queryKey: ["ever-been-hot"] });
       qc.invalidateQueries({ queryKey: ["recent-interest"] });
       qc.invalidateQueries({ queryKey: ["closed-contracts"] });
+      // The lead detail carries "Lead Fixed Date"; a Fix Lead save resolves the
+      // flag, so a drawer still open on that lead must refetch rather than
+      // keep showing the pre-fix value.
+      qc.invalidateQueries({ queryKey: ["lead-call-detail"] });
     },
   });
 }

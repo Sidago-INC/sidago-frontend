@@ -41,7 +41,7 @@ export function DatesCard({
       />
       <DateReadonlyRow
         icon={Wrench}
-        label="Last Fixed Date"
+        label="Lead Fixed Date"
         value={lastFixedDate}
       />
     </CardShell>
