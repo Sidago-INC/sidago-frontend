@@ -1073,6 +1073,7 @@ export function LeadsDrawer({
           toBeCalledOn={form.svgToBeCalledOn}
           onToBeCalledOnChange={handleSvgToBeCalledOnChange}
           toBeCalledOnError={svgToBeCalledOnError}
+          secondCallBack={detailPayload?.brandStates.svg?.nextFollowUpDate}
           lastCalledDate={displayRow.svgLastCallDate ?? ""}
           minCallBackDate={getMinCallBackDate(displayRow.svgLastCallDate ?? "")}
           historyCalls={form.svgHistoryCalls}
@@ -1096,6 +1097,7 @@ export function LeadsDrawer({
           toBeCalledOn={form.bentonToBeCalledOn}
           onToBeCalledOnChange={handleBentonToBeCalledOnChange}
           toBeCalledOnError={bentonToBeCalledOnError}
+          secondCallBack={detailPayload?.brandStates.benton?.nextFollowUpDate}
           lastCalledDate={displayRow.bentonLastCallDate ?? ""}
           minCallBackDate={getMinCallBackDate(displayRow.bentonLastCallDate ?? "")}
           historyCalls={form.bentonHistoryCalls}
@@ -1119,6 +1121,7 @@ export function LeadsDrawer({
           toBeCalledOn={form.rm95ToBeCalledOn}
           onToBeCalledOnChange={handleRm95ToBeCalledOnChange}
           toBeCalledOnError={rm95ToBeCalledOnError}
+          secondCallBack={detailPayload?.brandStates["95rm"]?.nextFollowUpDate}
           lastCalledDate={displayRow.rm95LastCallDate ?? ""}
           minCallBackDate={getMinCallBackDate(displayRow.rm95LastCallDate ?? "")}
           historyCalls={form.rm95HistoryCalls}
@@ -1152,6 +1155,9 @@ export function LeadsDrawer({
                 handleExtraToBeCalledOnChange(brand.code, value)
               }
               toBeCalledOnError={extraToBeCalledOnErrors[brand.code]}
+              secondCallBack={
+                detailPayload?.extraBrands[brand.code]?.nextFollowUpDate
+              }
               lastCalledDate={lastCalledDate}
               minCallBackDate={getMinCallBackDate(lastCalledDate)}
               historyCalls={state.historyCalls}
@@ -1202,6 +1208,7 @@ function LeadDetailsCard({
   toBeCalledOn,
   onToBeCalledOnChange,
   toBeCalledOnError,
+  secondCallBack,
   lastCalledDate,
   minCallBackDate,
   historyCalls,
@@ -1219,6 +1226,11 @@ function LeadDetailsCard({
   toBeCalledOn: string;
   onToBeCalledOnChange: (value: string) => void;
   toBeCalledOnError?: string;
+  /**
+   * Second date of a Call Lead Back schedule (lead_brand_state
+   * .next_follow_up_date), 'YYYY-MM-DD'. "To Be Called On" is the first.
+   */
+  secondCallBack?: string | null;
   lastCalledDate: string;
   minCallBackDate: Date;
   historyCalls: string;
@@ -1259,6 +1271,13 @@ function LeadDetailsCard({
           minDate={minCallBackDate}
           error={toBeCalledOnError}
           className="text-xs font-semibold"
+        />
+      </EditableField>
+      <EditableField label="Second Call Back">
+        <TextInput
+          value={secondCallBack || "-"}
+          readOnly
+          className="cursor-default bg-slate-100/80 text-xs font-semibold dark:bg-slate-900/50"
         />
       </EditableField>
       <EditableField label="Last Called Date">

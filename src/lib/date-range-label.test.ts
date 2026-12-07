@@ -1,6 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeDateRange, formatDayLabel } from "./date-range-label.ts";
+import {
+  describeDateRange,
+  formatDayLabel,
+  outcomeSavedMessage,
+} from "./date-range-label.ts";
 
 test("formatDayLabel names the day in the string, in any timezone", () => {
   assert.equal(formatDayLabel("2026-12-07"), "Dec 7, 2026");
@@ -48,4 +52,16 @@ test("day count spans months, years and the daylight-saving change", () => {
 test("a malformed or reversed range reports no day count", () => {
   assert.equal(describeDateRange("", "2026-12-07", "2026-12-07").dayCount, 0);
   assert.equal(describeDateRange("2026-12-07", "2026-12-01", "2026-12-07").dayCount, 0);
+});
+
+test("a saved Call Lead Back names both call back dates", () => {
+  assert.equal(
+    outcomeSavedMessage({ firstTouch: "2026-12-08", secondTouch: "2026-12-14" }),
+    "Call Lead Back saved. First call back: Dec 8, 2026. Second call back: Dec 14, 2026.",
+  );
+});
+
+test("any other saved result keeps the plain message", () => {
+  assert.equal(outcomeSavedMessage(null), "Call outcome logged successfully.");
+  assert.equal(outcomeSavedMessage(undefined), "Call outcome logged successfully.");
 });

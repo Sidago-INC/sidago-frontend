@@ -1,7 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  followUpForOutcome,
   followUpToSubmit,
+  isUntouchedBookedCallBack,
   notesAfterSave,
   notesToSubmit,
 } from "./outcomePayload.ts";
@@ -45,4 +47,83 @@ test("follow-up: no stored date and no new date sends nothing", () => {
 
 test("follow-up: a cleared date sends nothing (clear contract not settled)", () => {
   assert.equal(followUpToSubmit("", "2026-12-31"), undefined);
+});
+
+// ClickUp "+1 and +7 days". A date picked on the Calls page is saved at once,
+// so it equals the stored date when Call Lead Back is pressed.
+test("Call Lead Back sends a date the agent picked on this screen, though it is already stored", () => {
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "Call Lead Back",
+      formDate: "2026-12-10",
+      storedDate: "2026-12-10",
+      pickedOnScreen: "2026-12-10",
+    }),
+    "2026-12-10",
+  );
+});
+
+test("Call Lead Back sends no date when the stored one was not picked now, so +1 / +7 applies", () => {
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "Call Lead Back",
+      formDate: "2026-12-05",
+      storedDate: "2026-12-05",
+      pickedOnScreen: null,
+    }),
+    undefined,
+  );
+  // A pick that was changed back afterwards does not count either.
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "Call Lead Back",
+      formDate: "2026-12-05",
+      storedDate: "2026-12-05",
+      pickedOnScreen: "2026-12-10",
+    }),
+    undefined,
+  );
+});
+
+test("Call Lead Back with no date at all sends nothing", () => {
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "Call Lead Back",
+      formDate: "",
+      storedDate: null,
+      pickedOnScreen: null,
+    }),
+    undefined,
+  );
+});
+
+test("other results keep the old rule: an unchanged date is not resubmitted, a changed one is", () => {
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "No Answer",
+      formDate: "2026-12-10",
+      storedDate: "2026-12-10",
+      pickedOnScreen: "2026-12-10",
+    }),
+    undefined,
+  );
+  assert.equal(
+    followUpForOutcome({
+      resultCode: "Interested",
+      formDate: "2026-12-20",
+      storedDate: "2026-12-31",
+      pickedOnScreen: null,
+    }),
+    "2026-12-20",
+  );
+});
+
+test("a booked call back date the agent has not touched is not checked for being in the past", () => {
+  assert.equal(isUntouchedBookedCallBack("2026-12-05", "2026-12-05", "2026-12-11"), true);
+});
+
+test("a changed date, or a lead with no second call back, is still checked", () => {
+  assert.equal(isUntouchedBookedCallBack("2026-12-06", "2026-12-05", "2026-12-11"), false);
+  assert.equal(isUntouchedBookedCallBack("2026-12-05", "2026-12-05", null), false);
+  assert.equal(isUntouchedBookedCallBack("2026-12-05", "2026-12-05", ""), false);
 });

@@ -5,6 +5,7 @@ import type {
   QueueResponse,
   LeadDetailResponse,
   LogResultBody,
+  LogResultResponse,
 } from "./apiTypes";
 
 export const AGENT_SLUG_MAP: Record<string, string> = {
@@ -79,6 +80,6 @@ export const agentCallsApi = {
   updateEmail: (leadId: string, email: string) =>
     api.patch(`/leads/${leadId}`, { lead: { email } }),
 
-  logResult: (body: LogResultBody) =>
+  logResult: (body: LogResultBody): Promise<LogResultResponse> =>
     api.post("/agent-calls/log-result", body),
 };

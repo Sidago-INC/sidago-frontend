@@ -6,6 +6,10 @@ import { CallNotesCard } from "./_components/CallNotesCard";
 import { CallOutcomeCard } from "./_components/CallOutcomeCard";
 import { CallsHeader } from "./_components/CallsHeader";
 import { DatesCard } from "./_components/DatesCard";
+import {
+  CallBackScheduledNotice,
+  type CallBackScheduledInfo,
+} from "./_components/CallBackScheduledNotice";
 import { HistoryCard } from "./_components/HistoryCard";
 import { IdentityCard } from "./_components/IdentityCard";
 import { OtherContactsCard } from "./_components/OtherContactsCard";
@@ -13,7 +17,11 @@ import { HeroCard } from "./_components/HeroCard";
 import { PhoneCard } from "./_components/PhoneCard";
 import { WorkToggleRow } from "./_components/WorkToggleRow";
 import type { CallsFormState, CallsModalState } from "@/types";
-import { getAgentKeyFromCookie, getCallBackDateError } from "./_lib/utils";
+import {
+  getAgentKeyFromCookie,
+  getCallBackDateError,
+  getLeadCallBackDateError,
+} from "./_lib/utils";
 import { resolveAgentSlug, agentCallsApi } from "./_lib/agentCallsApi";
 import type { QueueLead, LeadDetailResponse } from "./_lib/apiTypes";
 import { QueuePriorityNotice } from "./_components/QueuePriorityNotice";
@@ -34,7 +42,7 @@ import {
 } from "@/features/agent-call-logs/_lib/format";
 import { getHistoryEntries, sortNewestFirst } from "./_lib/history";
 import {
-  followUpToSubmit,
+  followUpForOutcome,
   notesAfterSave,
   notesToSubmit,
 } from "./_lib/outcomePayload";
@@ -132,6 +140,16 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
   const [outcomeStatus, setOutcomeStatus] = useState<
     { text: string; busy: boolean } | null
   >(null);
+  // The two dates a Call Lead Back booked. That lead leaves the queue until
+  // the first date, so this notice is where the agent sees the schedule.
+  const [callBackScheduled, setCallBackScheduled] =
+    useState<CallBackScheduledInfo | null>(null);
+  // The Call Back Date the agent picked on this screen, and for which lead.
+  // It is saved when picked, so it must be remembered to still be sent with a
+  // Call Lead Back (see followUpForOutcome).
+  const pickedCallBackRef = useRef<{ leadId: string; date: string } | null>(
+    null,
+  );
 
   /** Fetch the queue and show it, keeping the lead on screen if it is still in it. */
   const reloadQueue = async (isCancelled: () => boolean = () => false) => {
@@ -328,9 +346,9 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
         // text belonging to any other lead is dropped.
         setFormSlot((slot) => formAfterDetail(slot, res));
         setCallBackDateError(
-          getCallBackDateError(
+          getLeadCallBackDateError(
             nextForm.callBackDate,
-            res.brandState.lastCalledDate ?? "",
+            res.brandState,
           ),
         );
       })
@@ -405,9 +423,9 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
       return;
     }
 
-    const callbackError = getCallBackDateError(
+    const callbackError = getLeadCallBackDateError(
       form.callBackDate,
-      activeDetail.brandState.lastCalledDate ?? "",
+      activeDetail.brandState,
     );
     if (callbackError) {
       setCallBackDateError(callbackError);
@@ -423,10 +441,15 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     // Only text typed for this call is submitted; prefilled history never is.
     const submittedNotes = notesToSubmit(form.notes);
     // The Call Back Date is sent only when the agent changed it on this screen.
-    const followUpDate = followUpToSubmit(
-      form.callBackDate,
-      activeDetail.brandState.followUpDate,
-    );
+    const followUpDate = followUpForOutcome({
+      resultCode,
+      formDate: form.callBackDate,
+      storedDate: activeDetail.brandState.followUpDate,
+      pickedOnScreen:
+        pickedCallBackRef.current?.leadId === leadId
+          ? pickedCallBackRef.current.date
+          : null,
+    });
     outcomeBusyRef.current = true;
     setOutcomeLoading(true);
     setOutcomeStatus({ text: `Saving ${resultCode}…`, busy: true });
@@ -445,8 +468,10 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
           followUpDate,
         });
         if (!sent) return;
+        // A dialer result ends the notice left by an earlier Call Lead Back.
+        setCallBackScheduled(null);
       } else {
-        await agentCallsApi.logResult({
+        const res = await agentCallsApi.logResult({
           agentSlug,
           leadId,
           resultCode,
@@ -455,8 +480,23 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
           source: "manual",
           leadPhoneId: selectedPhoneId ?? undefined,
         });
+        // Call Lead Back books two call backs; any other result ends the
+        // notice left by an earlier one.
+        setCallBackScheduled(
+          res?.callBackSchedule
+            ? {
+                leadName: currentLead.fullName,
+                firstTouch: res.callBackSchedule.firstTouch,
+                secondTouch: res.callBackSchedule.secondTouch,
+              }
+            : null,
+        );
       }
       saved = true;
+      // The picked date has been used (or replaced by the result's own rule).
+      if (pickedCallBackRef.current?.leadId === leadId) {
+        pickedCallBackRef.current = null;
+      }
       // Saved: clear the note that was just submitted. This happens before the
       // refresh, so a failed refresh cannot leave it in the box to be sent again.
       updateForm(leadId, (prev) => ({
@@ -475,9 +515,9 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
         const nextForm = formFromDetail(detailRes);
         updateForm(leadId, (prev) => ({ ...nextForm, notes: prev.notes }));
         setCallBackDateError(
-          getCallBackDateError(
+          getLeadCallBackDateError(
             nextForm.callBackDate,
-            detailRes.brandState.lastCalledDate ?? "",
+            detailRes.brandState,
           ),
         );
       }
@@ -609,6 +649,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     const leadId = currentLead.leadId;
     try {
       await agentCallsApi.followUp(agentSlug, leadId, date);
+      pickedCallBackRef.current = { leadId, date };
       // Record the saved date on this lead's detail, so the next outcome only
       // resubmits the date if it changes again. Ignored if the lead moved on.
       if (currentLeadIdRef.current === leadId) {
@@ -761,6 +802,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
               // a Fix flag lives only on the brand that raised it, so the
               // brand-scoped date stayed empty for every other brand's agent.
               lastFixedDate={formatEasternDate(activeDetail?.lead.leadFixedDate)}
+              secondCallBackDate={activeDetail?.brandState.nextFollowUpDate ?? ""}
               onChangeCallBackDate={handleFollowUpDate}
             />
           </div>
@@ -776,6 +818,12 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
               }
               onSave={() => {}}
             />
+            {callBackScheduled ? (
+              <CallBackScheduledNotice
+                info={callBackScheduled}
+                onDismiss={() => setCallBackScheduled(null)}
+              />
+            ) : null}
             <CallOutcomeCard
               onSelect={handleOutcome}
               disabled={outcomeLoading || detailLoading || !activeDetail}

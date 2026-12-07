@@ -49,6 +49,7 @@ import {
 import {
   getAgentKeyFromCookie,
   getCallBackDateError,
+  getLeadCallBackDateError,
   getMinCallBackDate,
 } from "@/features/agent-calls/_lib/utils";
 import { getCompanySymbol } from "@/features/backoffice-shared/constants";
@@ -57,6 +58,7 @@ import clsx from "clsx";
 import { LEAD_TYPE_VALUES } from "@/types/lead-type.types";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { formatEasternDate } from "@/lib/est";
+import { outcomeSavedMessage } from "@/lib/date-range-label";
 import {
   formatCallsHistory,
   formatNotesHistory,
@@ -486,9 +488,9 @@ export function AgentCallLogs() {
       value: formFromDetail(detail),
     });
     setCallBackDateError(
-      getCallBackDateError(
+      getLeadCallBackDateError(
         detail.brandState.followUpDate ?? "",
-        detail.brandState.lastCalledDate ?? "",
+        detail.brandState,
       ),
     );
   }, [detail, selectedLead]);
@@ -503,9 +505,9 @@ export function AgentCallLogs() {
       value: formFromDetail(companyContactDetail),
     });
     setCompanyContactCallBackDateError(
-      getCallBackDateError(
+      getLeadCallBackDateError(
         companyContactDetail.brandState.followUpDate ?? "",
-        companyContactDetail.brandState.lastCalledDate ?? "",
+        companyContactDetail.brandState,
       ),
     );
   }, [companyContactDetail, companyContactLeadId]);
@@ -632,9 +634,9 @@ export function AgentCallLogs() {
       formValue.callBackDate !== baselineCallback &&
       formValue.callBackDate
     ) {
-      const callbackError = getCallBackDateError(
+      const callbackError = getLeadCallBackDateError(
         formValue.callBackDate,
-        detailValue.brandState.lastCalledDate ?? "",
+        detailValue.brandState,
       );
       if (callbackError) {
         throw new Error(callbackError);
@@ -651,9 +653,9 @@ export function AgentCallLogs() {
       return;
     }
 
-    const callbackError = getCallBackDateError(
+    const callbackError = getLeadCallBackDateError(
       form.callBackDate,
-      detail.brandState.lastCalledDate ?? "",
+      detail.brandState,
     );
     if (callbackError) {
       setCallBackDateError(callbackError);
@@ -687,9 +689,9 @@ export function AgentCallLogs() {
       value: baselineForm,
     });
     setCallBackDateError(
-      getCallBackDateError(
+      getLeadCallBackDateError(
         baselineForm.callBackDate,
-        detail?.brandState.lastCalledDate ?? "",
+        detail?.brandState,
       ),
     );
   };
@@ -699,9 +701,9 @@ export function AgentCallLogs() {
       return;
     }
 
-    const callbackError = getCallBackDateError(
+    const callbackError = getLeadCallBackDateError(
       form.callBackDate,
-      detail.brandState.lastCalledDate ?? "",
+      detail.brandState,
     );
     if (callbackError) {
       setCallBackDateError(callbackError);
@@ -711,7 +713,7 @@ export function AgentCallLogs() {
 
     try {
       await persistLeadChanges(selectedLead.leadId, form, detail);
-      await logResult.mutateAsync({
+      const saved = await logResult.mutateAsync({
         agentSlug,
         leadId: selectedLead.leadId,
         resultCode,
@@ -721,7 +723,7 @@ export function AgentCallLogs() {
         // Recorded against the number marked "Next to dial" in Phone Numbers.
         leadPhoneId: detail?.nextPhone?.id,
       });
-      showSuccessToast("Call outcome logged successfully.");
+      showSuccessToast(outcomeSavedMessage(saved?.callBackSchedule));
     } catch (error) {
       showErrorToast(error);
     }
@@ -760,9 +762,9 @@ export function AgentCallLogs() {
       return;
     }
 
-    const callbackError = getCallBackDateError(
+    const callbackError = getLeadCallBackDateError(
       selectedCompanyContactForm.callBackDate,
-      companyContactDetail.brandState.lastCalledDate ?? "",
+      companyContactDetail.brandState,
     );
     if (callbackError) {
       setCompanyContactCallBackDateError(callbackError);
@@ -1235,9 +1237,9 @@ export function AgentCallLogs() {
             onOutcomeSelect={async (resultCode) => {
               if (!companyContactDetail) return;
 
-              const callbackError = getCallBackDateError(
+              const callbackError = getLeadCallBackDateError(
                 selectedCompanyContactForm.callBackDate,
-                companyContactDetail.brandState.lastCalledDate ?? "",
+                companyContactDetail.brandState,
               );
               if (callbackError) {
                 setCompanyContactCallBackDateError(callbackError);
@@ -1251,7 +1253,7 @@ export function AgentCallLogs() {
                   selectedCompanyContactForm,
                   companyContactDetail,
                 );
-                await logResult.mutateAsync({
+                const saved = await logResult.mutateAsync({
                   agentSlug,
                   leadId: selectedCompanyContact.leadId,
                   resultCode,
@@ -1261,7 +1263,7 @@ export function AgentCallLogs() {
                   source: "manual",
                   leadPhoneId: companyContactDetail?.nextPhone?.id,
                 });
-                showSuccessToast("Call outcome logged successfully.");
+                showSuccessToast(outcomeSavedMessage(saved?.callBackSchedule));
               } catch (error) {
                 showErrorToast(error);
               }
@@ -1481,6 +1483,16 @@ function CallLogDetailContent({
               detail.brandState.lastCalledDate || lead.lastCalledDate || "",
             )}
             error={callBackDateError}
+          />
+        </EditableField>
+        {/* Call Lead Back books two dates: Call Back Date is the first, this
+            is the second (one week later). */}
+        <EditableField label="Second Call Back">
+          <TextInput
+            value={detail.brandState.nextFollowUpDate || "-"}
+            readOnly
+            tabIndex={-1}
+            className="cursor-default text-xs font-semibold focus:border-gray-300 dark:focus:border-gray-600"
           />
         </EditableField>
         <EditableField label="Last Called Date">

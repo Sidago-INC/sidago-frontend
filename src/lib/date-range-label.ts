@@ -81,3 +81,19 @@ export function describeDateRange(
 
   return { from, to, isSingleDay, isToday, dayCount, text };
 }
+
+/**
+ * The message shown when a call result is saved. A Call Lead Back books two
+ * call backs, so its message names both dates; `schedule` is what the server
+ * answered with. Every other result gets the plain message.
+ */
+export function outcomeSavedMessage(
+  schedule: { firstTouch: string; secondTouch: string } | null | undefined,
+): string {
+  if (!schedule) return "Call outcome logged successfully.";
+  return (
+    "Call Lead Back saved. " +
+    `First call back: ${formatDayLabel(schedule.firstTouch)}. ` +
+    `Second call back: ${formatDayLabel(schedule.secondTouch)}.`
+  );
+}

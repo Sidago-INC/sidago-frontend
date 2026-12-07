@@ -1,3 +1,5 @@
+import { isUntouchedBookedCallBack } from "./outcomePayload";
+
 export function getAgentKeyFromCookie() {
   if (typeof document === "undefined") {
     return "mariz";
@@ -73,4 +75,32 @@ export function getCallBackDateError(
   }
 
   return undefined;
+}
+
+/**
+ * getCallBackDateError for the date shown for a lead. A booked Call Lead Back
+ * date the agent has not changed is accepted even when it has passed (see
+ * isUntouchedBookedCallBack); anything the agent picks is checked as before.
+ */
+export function getLeadCallBackDateError(
+  dateStr: string,
+  brandState:
+    | {
+        followUpDate?: string | null;
+        nextFollowUpDate?: string | null;
+        lastCalledDate?: string | null;
+      }
+    | null
+    | undefined,
+): string | undefined {
+  if (
+    isUntouchedBookedCallBack(
+      dateStr,
+      brandState?.followUpDate,
+      brandState?.nextFollowUpDate,
+    )
+  ) {
+    return undefined;
+  }
+  return getCallBackDateError(dateStr, brandState?.lastCalledDate ?? "");
 }

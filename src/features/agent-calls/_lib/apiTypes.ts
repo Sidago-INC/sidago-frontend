@@ -186,6 +186,18 @@ export type LeadDetailResponse = {
   lastActionDate?: string | null;
 };
 
+/** What POST /agent-calls/log-result answers with (the fields this app reads). */
+export type LogResultResponse = {
+  callLogId: string;
+  leadId: string;
+  /**
+   * Call Lead Back only: the two dates the lead returns to the same agent,
+   * 'YYYY-MM-DD'. firstTouch is the agent's date or the next day (+1);
+   * secondTouch is one week later (+7).
+   */
+  callBackSchedule?: { firstTouch: string; secondTouch: string } | null;
+};
+
 export type LogResultBody = {
   agentSlug: string;
   leadId: string;
