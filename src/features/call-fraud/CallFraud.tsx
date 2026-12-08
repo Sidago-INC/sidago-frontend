@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { ErrorState, Table } from "@/components/ui";
+import { CallRecording } from "@/components/call-recording/CallRecording";
 import type { Column } from "@/components/ui/Table";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { DEFAULT_PAGE_SIZE } from "@/lib/pagination";
@@ -199,19 +200,28 @@ export function CallFraud() {
       filterable: false,
       sortable: false,
       groupable: false,
-      render: (row) =>
-        row.mcRecordingLink ? (
-          <a
-            href={ensureAbsoluteUrl(row.mcRecordingLink)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"
-          >
-            Listen <ExternalLink className="h-3 w-3" />
-          </a>
-        ) : (
-          <span className="text-xs text-slate-400">—</span>
-        ),
+      render: (row) => (
+        <CallRecording
+          callLogId={row.id}
+          mcRecordingLink={row.mcRecordingLink}
+          hasDialerRecording={row.hasDialerRecording}
+          hasTranscript={row.hasTranscript}
+          accent="indigo"
+          mcLink={
+            row.mcRecordingLink ? (
+              <a
+                href={ensureAbsoluteUrl(row.mcRecordingLink)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+              >
+                Listen <ExternalLink className="h-3 w-3" />
+              </a>
+            ) : null
+          }
+          empty={<span className="text-xs text-slate-400">—</span>}
+        />
+      ),
     },
     {
       key: "fraudFlag",

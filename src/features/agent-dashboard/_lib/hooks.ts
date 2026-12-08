@@ -236,6 +236,9 @@ export type CallDetailRow = {
   durationSeconds: number | null;
   mcDurationSeconds: number | null;
   mcRecordingLink: string | null;
+  /** A dialer recording exists: played through the backend, see CallRecording. */
+  hasDialerRecording?: boolean;
+  hasTranscript?: boolean;
   source: string | null;
   leadId: string;
   leadIdExternal: string | null;
