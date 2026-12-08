@@ -11,6 +11,7 @@ import {
   toDateParam,
 } from "@/lib/est";
 import { describeDateRange } from "@/lib/date-range-label";
+import { CallRecording } from "@/components/call-recording/CallRecording";
 import { Panel } from "./Panel";
 import { useAgentCallDetails } from "../_lib/hooks";
 
@@ -140,18 +141,25 @@ export function AgentCallDetailsPanel({
                     {formatDuration(row.mcDurationSeconds ?? row.durationSeconds)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-3">
-                    {row.mcRecordingLink ? (
-                      <a
-                        href={ensureAbsoluteUrl(row.mcRecordingLink)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="text-xs font-medium text-violet-600 hover:text-violet-500 hover:underline dark:text-violet-400 dark:hover:text-violet-300"
-                      >
-                        Listen
-                      </a>
-                    ) : (
-                      <span className="text-slate-400 dark:text-slate-600">—</span>
-                    )}
+                    <CallRecording
+                      callLogId={row.callLogId}
+                      mcRecordingLink={row.mcRecordingLink}
+                      hasDialerRecording={row.hasDialerRecording}
+                      hasTranscript={row.hasTranscript}
+                      mcLink={
+                        row.mcRecordingLink ? (
+                          <a
+                            href={ensureAbsoluteUrl(row.mcRecordingLink)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-xs font-medium text-violet-600 hover:text-violet-500 hover:underline dark:text-violet-400 dark:hover:text-violet-300"
+                          >
+                            Listen
+                          </a>
+                        ) : null
+                      }
+                      empty={<span className="text-slate-400 dark:text-slate-600">—</span>}
+                    />
                   </td>
                 </tr>
               ))}
