@@ -40,6 +40,7 @@ export function Level2HistoryDetail({ row }: { row: Level2HistoryRow }) {
         }
       />
       <Field label="Call Back Date" value={row.call_back_date} />
+      <Field label="Current Follow-up Date" value={row.follow_up_date} />
       <Field label="Created Date" value={row.created_date} />
       <Field label="Lead Type SVG" value={row.lead_type_sidago} />
       <Field label="Lead Type Benton" value={row.lead_type_benton} />

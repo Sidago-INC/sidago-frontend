@@ -15,6 +15,8 @@ export type Level2HistoryRow = {
   level_2_result_update: string;
   updated_notes: string;
   call_back_date: string;
+  /** The lead's follow-up date for this brand right now (lead_brand_state), not as of this update. */
+  follow_up_date: string;
   created_date: string;
   lead_type_sidago: string;
   lead_type_benton: string;
