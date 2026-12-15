@@ -8,6 +8,7 @@ import {
   TypeBadge,
 } from "@/components/ui";
 import type { Column } from "@/components/ui/Table";
+import { AlertTriangle } from "lucide-react";
 import {
   showErrorToast,
   showInfoToast,
@@ -191,31 +192,38 @@ export function DeadMissingEmail() {
         filterable: false,
         sortable: false,
         groupable: false,
-        render: (row) => (
-          <div className="flex items-center gap-2">
-            {row.emailUnresolvable ? <Badge>Unresolvable</Badge> : null}
-            <Button
+        render: (row) => {
+          const flagged = row.emailUnresolvable;
+          const pending = unresolvableMutation.isPending && unresolvableMutation.variables?.leadId === row.leadId;
+          return (
+            <button
+              type="button"
+              disabled={pending}
+              aria-pressed={flagged}
+              title={flagged ? "Unresolvable. Click to clear the flag." : "Mark this lead's email as unresolvable"}
               onClick={(event) => {
                 event.stopPropagation();
                 unresolvableMutation.mutate(
-                  { leadId: row.leadId, unresolvable: !row.emailUnresolvable },
+                  { leadId: row.leadId, unresolvable: !flagged },
                   {
                     onSuccess: () =>
-                      showSuccessToast(
-                        row.emailUnresolvable
-                          ? "Unresolvable flag cleared."
-                          : "Marked as unresolvable.",
-                      ),
+                      showSuccessToast(flagged ? "Unresolvable flag cleared." : "Marked as unresolvable."),
                     onError: (mutationError) => showErrorToast(mutationError),
                   },
                 );
               }}
-              className="cursor-pointer inline-flex h-6 items-center justify-center rounded border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+              className={
+                "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60 " +
+                (flagged
+                  ? "border-amber-300 bg-amber-100 text-amber-800 hover:bg-amber-200 dark:border-amber-700 dark:bg-amber-900/40 dark:text-amber-200 dark:hover:bg-amber-900/60"
+                  : "border-slate-300 bg-white text-slate-600 hover:border-amber-400 hover:text-amber-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-amber-500 dark:hover:text-amber-300")
+              }
             >
-              {row.emailUnresolvable ? "Clear" : "Mark unresolvable"}
-            </Button>
-          </div>
-        ),
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              {pending ? "Saving…" : flagged ? "Unresolvable" : "Flag"}
+            </button>
+          );
+        },
       },
       {
         title: "Fix Lead",
