@@ -20,6 +20,10 @@ export type DeadMissingEmailRow = {
   leadType95rm: string | null;
   leadTypeBenton: string | null;
   missingDeadBrands: string[];
+  /** The last address we tried to email this lead, from the send log. */
+  lastAttemptedEmail: { address: string; attemptedAt: string } | null;
+  /** Set on this page when no working email could be found for the lead. */
+  emailUnresolvable: boolean;
   extraBrandStates?: ExtraBrandStates;
 };
 
@@ -97,6 +101,30 @@ async function clearDeadMissingEmail(leadId: string) {
     `/dead-email/lead/${leadId}/clear`,
     {},
   )) as ClearDeadEmailResponse;
+}
+
+type SetUnresolvableResponse = {
+  ok: true;
+  emailUnresolvable: boolean;
+};
+
+async function setDeadMissingEmailUnresolvable(leadId: string, unresolvable: boolean) {
+  return (await api.patch(
+    `/dead-email/lead/${leadId}/unresolvable`,
+    { unresolvable },
+  )) as SetUnresolvableResponse;
+}
+
+export function useSetDeadMissingEmailUnresolvable() {
+  const qc = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ leadId, unresolvable }: { leadId: string; unresolvable: boolean }) =>
+      setDeadMissingEmailUnresolvable(leadId, unresolvable),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["dead-missing-email"] });
+    },
+  });
 }
 
 export function useClearDeadMissingEmail() {

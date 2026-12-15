@@ -27,6 +27,7 @@ import {
   getDeadEmailDisplayLeadId,
   type DeadMissingEmailRow,
   useClearDeadMissingEmail,
+  useSetDeadMissingEmailUnresolvable,
   useDeadMissingEmails,
 } from "../_lib/data";
 import { DeadMissingEmailDrawer } from "./DeadMissingEmailDrawer";
@@ -82,6 +83,8 @@ export function DeadMissingEmail() {
 
   const extraBrands = useExtraBrands();
 
+  const unresolvableMutation = useSetDeadMissingEmailUnresolvable();
+
   const columns = useMemo<Column<DeadMissingEmailRow>[]>(
     () => {
       const brandLabel = (brand: string) =>
@@ -103,6 +106,25 @@ export function DeadMissingEmail() {
             <EmailLink value={row.email} />
           ) : (
             <span className="text-slate-400">Missing</span>
+          ),
+      },
+      {
+        title: "Last Attempted Email",
+        key: "lastAttemptedEmail",
+        getValue: (row) => row.lastAttemptedEmail?.address ?? "",
+        filterable: false,
+        sortable: false,
+        groupable: false,
+        render: (row) =>
+          row.lastAttemptedEmail ? (
+            <div className="flex flex-col">
+              <span className="break-all">{row.lastAttemptedEmail.address}</span>
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {row.lastAttemptedEmail.attemptedAt.slice(0, 10)}
+              </span>
+            </div>
+          ) : (
+            <span className="text-slate-400">Never tried</span>
           ),
       },
       {
@@ -163,6 +185,39 @@ export function DeadMissingEmail() {
         ),
       },
       {
+        title: "Unresolvable",
+        key: "emailUnresolvable",
+        getValue: (row) => (row.emailUnresolvable ? "Yes" : "No"),
+        filterable: false,
+        sortable: false,
+        groupable: false,
+        render: (row) => (
+          <div className="flex items-center gap-2">
+            {row.emailUnresolvable ? <Badge>Unresolvable</Badge> : null}
+            <Button
+              onClick={(event) => {
+                event.stopPropagation();
+                unresolvableMutation.mutate(
+                  { leadId: row.leadId, unresolvable: !row.emailUnresolvable },
+                  {
+                    onSuccess: () =>
+                      showSuccessToast(
+                        row.emailUnresolvable
+                          ? "Unresolvable flag cleared."
+                          : "Marked as unresolvable.",
+                      ),
+                    onError: (mutationError) => showErrorToast(mutationError),
+                  },
+                );
+              }}
+              className="cursor-pointer inline-flex h-6 items-center justify-center rounded border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              {row.emailUnresolvable ? "Clear" : "Mark unresolvable"}
+            </Button>
+          </div>
+        ),
+      },
+      {
         title: "Fix Lead",
         key: "fixLead",
         filterable: false,
@@ -183,7 +238,7 @@ export function DeadMissingEmail() {
       ...buildExtraBrandLeadTypeColumns<DeadMissingEmailRow>(extraBrands),
       ];
     },
-    [navigate, extraBrands],
+    [navigate, extraBrands, unresolvableMutation.mutate],
   );
 
   const clearRow = async (row: DeadMissingEmailRow) => {
