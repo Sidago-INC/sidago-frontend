@@ -1001,7 +1001,7 @@ export function Level2Update() {
         ),
     },
     {
-      title: "Follow-up Date",
+      title: "Call back Date",
       key: "call_back_date",
       type: "date",
       render: (row) =>

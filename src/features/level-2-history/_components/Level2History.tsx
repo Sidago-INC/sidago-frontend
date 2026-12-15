@@ -109,7 +109,7 @@ export function Level2History() {
       { title: "Added By", key: "submitted_by" },
       { title: "Level 2 Result Update", key: "level_2_result_update" },
       { title: "Updated Notes", key: "updated_notes" },
-      { title: "Follow-up Date", key: "call_back_date", type: "date" },
+      { title: "Call Back Date", key: "call_back_date", type: "date" },
       { title: "Created Date", key: "created_date", type: "date" },
       {
         title: "Lead Type SVG",
