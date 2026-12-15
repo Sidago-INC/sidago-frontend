@@ -6,8 +6,12 @@ export type Level2HistoryRow = {
   id: string;
   leadId: string;
   lead: string;
+  leadFullName?: string;
+  companySymbol?: string;
   campaign: string;
   level_2_agent: string;
+  /** Who logged the update (the submitter), shown as "Added By". */
+  submitted_by: string;
   level_2_result_update: string;
   updated_notes: string;
   call_back_date: string;
