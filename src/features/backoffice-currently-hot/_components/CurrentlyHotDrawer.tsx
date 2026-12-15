@@ -175,6 +175,7 @@ function buildLeadCompanyRow(row: LeadRow): CompanyRow | null {
     city: null,
     state: null,
     zip: null,
+    primaryVenue: null,
     website: null,
     twitter: null,
     createdAt: null,

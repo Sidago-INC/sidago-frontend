@@ -26,6 +26,7 @@ export type CompanyRow = CompanyPickerRow & {
   city: string | null;
   state: string | null;
   zip: string | null;
+  primaryVenue: string | null;
   website: string | null;
   twitter: string | null;
   createdAt: string | null;
@@ -93,6 +94,7 @@ export function normalizeCompanyRow(raw: RawCompanyRow): CompanyRow {
     city: (raw.city ?? null) as string | null,
     state: (raw.state ?? null) as string | null,
     zip: (raw.zip ?? null) as string | null,
+    primaryVenue: (raw.primaryVenue ?? null) as string | null,
     website: (raw.website ?? null) as string | null,
     twitter: (raw.twitter ?? null) as string | null,
     createdAt: (raw.createdAt ?? raw.created_at ?? null) as string | null,
@@ -373,6 +375,7 @@ type CompanyPatchBody = Partial<{
   city: string;
   state: string;
   zip: string;
+  primaryVenue: string;
   website: string;
   twitter: string;
 }>;

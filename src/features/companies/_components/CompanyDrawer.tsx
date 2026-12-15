@@ -296,6 +296,13 @@ export function CompanyDrawer({
             error={errors.zip}
             className={inputClassName}
           />
+          <TextInput
+            label="Primary Venue"
+            value={company.primaryVenue}
+            onChange={(event) => onChange("primaryVenue", event.target.value)}
+            error={errors.primaryVenue}
+            className={inputClassName}
+          />
         </div>
 
         {mode === "edit" && companyId ? (

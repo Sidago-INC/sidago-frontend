@@ -12,6 +12,8 @@ export type LeadStatsSummary = {
   newLeadsCreated: number;
   leadsSentToVoid: number;
   leadsSentToDnc: number;
+  /** Leads in the Fix Queue right now (not date-bound). */
+  fixQueueCount: number;
 };
 
 type LeadStatsSummaryResponse = {
