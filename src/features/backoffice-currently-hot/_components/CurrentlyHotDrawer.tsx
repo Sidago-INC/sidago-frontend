@@ -40,6 +40,13 @@ import {
   useExtraBrandAgents,
   type ExtraBrandFormState,
 } from "@/features/backoffice-shared/extra-brand-columns";
+import {
+  formatHistoryCalls,
+  formatHistoryNotes,
+  historyForBrand,
+  useLeadCallHistory,
+  type LeadCallHistory,
+} from "../_lib/use-lead-call-history";
 import { useBrandName } from "@/hooks/useBrandCatalog";
 import { useBrandsWithAgents } from "@/hooks/useBrandsWithAgents";
 import { isLegacyBrandCode } from "@/lib/brands";
@@ -62,12 +69,6 @@ type CurrentlyHotSvgDrawerProps = {
 };
 
 const iconClass = "w-4 h-4 stroke-[2]";
-const defaultHistoryCalls = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
-const defaultHistoryNotes = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
 
 type EditableDrawerState = {
   companyName: string;
@@ -94,7 +95,10 @@ type EditableDrawerState = {
 function getEditableState(
   row: LeadRow,
   variant: string,
+  history?: LeadCallHistory,
 ): EditableDrawerState {
+  const svgEntries = historyForBrand(history, "svg");
+  const bentonEntries = historyForBrand(history, "benton");
   return {
     companyName: row.companyName,
     contactType: row.contactType,
@@ -106,13 +110,13 @@ function getEditableState(
     otherContacts: "",
     svgLeadType: row.svgLeadType,
     svgToBeCalledBy: row.svgToBeCalledBy,
-    svgHistoryCalls: defaultHistoryCalls,
-    svgHistoryNotes: defaultHistoryNotes,
+    svgHistoryCalls: formatHistoryCalls(svgEntries),
+    svgHistoryNotes: formatHistoryNotes(svgEntries),
     svgToBeCalledOn: row.svgLastCallDate,
     bentonLeadType: row.bentonLeadType,
     bentonToBeCalledBy: row.bentonToBeCalledBy,
-    bentonHistoryCalls: defaultHistoryCalls,
-    bentonHistoryNotes: defaultHistoryNotes,
+    bentonHistoryCalls: formatHistoryCalls(bentonEntries),
+    bentonHistoryNotes: formatHistoryNotes(bentonEntries),
     bentonToBeCalledOn: row.bentonLastCallDate,
     extraBrand: isLegacyBrandCode(variant)
       ? EMPTY_EXTRA_BRAND_FORM
@@ -214,9 +218,10 @@ export function CurrentlyHotDrawer({
   const row = selectedIndex === null ? null : (data[selectedIndex] ?? null);
   const rowKey = row?.email ?? "";
   const drawerOpen = row !== null && selectedIndex !== null;
+  const { data: callHistory } = useLeadCallHistory(row?.leadId);
   const initialForm = useMemo(
-    () => (row ? getEditableState(row, variant) : null),
-    [row, variant],
+    () => (row ? getEditableState(row, variant, callHistory) : null),
+    [row, variant, callHistory],
   );
   const form = formState?.key === rowKey ? formState.value : initialForm;
 
@@ -233,7 +238,14 @@ export function CurrentlyHotDrawer({
   const updateLead = useUpdateLead();
   const isDirty = useMemo(() => {
     if (!form || !initialForm) return false;
-    return !jsonEqualIgnoringKeys(form, initialForm, ["notWorked"]);
+    // History fields are read-only here (not saved), so they never make the form dirty.
+    return !jsonEqualIgnoringKeys(form, initialForm, [
+      "notWorked",
+      "svgHistoryCalls",
+      "svgHistoryNotes",
+      "bentonHistoryCalls",
+      "bentonHistoryNotes",
+    ]);
   }, [form, initialForm]);
 
 
