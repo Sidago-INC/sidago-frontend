@@ -112,14 +112,10 @@ export function LeadManualUpdateForm() {
 
   // Only an agent can be on an added brand, and only once one exists.
   const isAgentRole = user?.role === "agent";
-  const ownBrandQuery = useAgentOwnBrandCode(
-    user?.slug,
-    isAgentRole && extraBrands.length > 0,
-  );
-  const ownExtraBrandCode =
-    ownBrandQuery.data && !isLegacyBrandCode(ownBrandQuery.data)
-      ? ownBrandQuery.data
-      : null;
+  // An agent's brand comes from the server for every brand (SVG, Benton, 95RM
+  // or an added brand). It is never assumed to be SVG.
+  const ownBrandQuery = useAgentOwnBrandCode(user?.slug, isAgentRole);
+  const ownBrandCode = ownBrandQuery.data ?? null;
 
   // When opened from Agents > SVG|Benton|95RM > Agent nav, lock campaign
   // to that brand and prefill the agent from the query string.
@@ -165,21 +161,25 @@ export function LeadManualUpdateForm() {
   }, [navContext, isAdmin]);
 
   const agentFieldValue = isAdmin ? form.agent : currentAgentName;
+  const ownBrandDisplayName = ownBrandCode
+    ? extraBrands.find((brand) => brand.code === ownBrandCode)?.displayName
+    : undefined;
   const campaignTypeValue = isAdmin
     ? (lockedCampaignType ?? form.campaignType)
-    : ownExtraBrandCode
-      ? (extraBrands.find((brand) => brand.code === ownExtraBrandCode)
-          ?.displayName ?? ownExtraBrandCode.toUpperCase())
-      : "SVG";
+    : ownBrandCode
+      ? (brandCodeToCampaignLabel(ownBrandCode, ownBrandDisplayName) ?? "")
+      : "";
   const toBeLoggedValue = true;
   const navExtraBrandCode =
     isAdmin && navContext?.brandCode && !isLegacyBrandCode(navContext.brandCode)
       ? navContext.brandCode
       : null;
-  const brandCode =
-    navExtraBrandCode ??
-    (isAdmin ? null : ownExtraBrandCode) ??
-    campaignLabelToBrandCode(campaignTypeValue, extraBrands);
+  // Agents submit to their own brand only. An empty campaign (still loading)
+  // must not fall through to SVG.
+  const brandCode = isAdmin
+    ? (navExtraBrandCode ??
+      campaignLabelToBrandCode(campaignTypeValue, extraBrands))
+    : ownBrandCode;
   const extraAgents = useExtraBrandAgents(
     brandCode && !isLegacyBrandCode(brandCode) ? [brandCode] : [],
   );
