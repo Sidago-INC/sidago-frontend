@@ -33,3 +33,6 @@ temp_interactive_push.bat
 
 # security: malware cleanup 2026-09-15
 public/fonts/
+
+# secrets: never commit
+.env

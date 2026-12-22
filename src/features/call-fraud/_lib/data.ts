@@ -14,6 +14,9 @@ export type SuspiciousCallRow = {
   mcStatus: string | null;
   mcDurationSeconds: number | null;
   mcRecordingLink: string | null;
+  /** A dialer recording exists: played through the backend, see CallRecording. */
+  hasDialerRecording?: boolean;
+  hasTranscript?: boolean;
   fraudFlag: string;
   source: string | null;
 };

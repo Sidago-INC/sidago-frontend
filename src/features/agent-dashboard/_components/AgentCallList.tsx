@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, Clock, PhoneOff, PlayCircle } from "lucide-react";
 import clsx from "clsx";
 import { EASTERN_TIME_ZONE, formatEasternTime } from "@/lib/est";
+import { CallRecording } from "@/components/call-recording/CallRecording";
 import { useAgentCallDetails, type CallDetailRow } from "../_lib/hooks";
 
 const PAGE_LIMIT = 50;
@@ -217,17 +218,26 @@ function CallItem({ call }: { call: CallDetailRow }) {
             {duration}
           </span>
         ) : null}
-        {call.mcRecordingLink ? (
-          <a
-            href={call.mcRecordingLink}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-violet-600 hover:text-violet-500 hover:underline dark:text-violet-400"
-          >
-            <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
-            Listen
-          </a>
-        ) : null}
+        <CallRecording
+          callLogId={call.callLogId}
+          mcRecordingLink={call.mcRecordingLink}
+          hasDialerRecording={call.hasDialerRecording}
+          hasTranscript={call.hasTranscript}
+          className="ml-auto"
+          mcLink={
+            call.mcRecordingLink ? (
+              <a
+                href={call.mcRecordingLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-medium text-violet-600 hover:text-violet-500 hover:underline dark:text-violet-400"
+              >
+                <PlayCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                Listen
+              </a>
+            ) : null
+          }
+        />
       </div>
 
       {notes ? (
