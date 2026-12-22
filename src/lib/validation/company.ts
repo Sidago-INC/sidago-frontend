@@ -39,5 +39,12 @@ export const companyValidationSchema: Record<keyof COMPANY, Rule[]> = {
     maxLength(16, "X handle must be 16 characters or fewer."),
     pattern(/^(@?[A-Za-z0-9_]{1,15})?$/, "Use a valid X handle."),
   ],
-  zip: [maxLength(20, "Zip must be 20 characters or fewer.")],
+  zip: [
+    maxLength(20, "Zip must be 20 characters or fewer."),
+    // Same rule as the backend (sidago-backend src/companies/companies.constants.ts).
+    pattern(
+      /^[A-Za-z0-9]+([ -][A-Za-z0-9]+)*$/,
+      "Zip may contain only letters and digits, with single spaces or hyphens between groups (e.g. 02110, T2P 1J9, 100-0001).",
+    ),
+  ],
 };

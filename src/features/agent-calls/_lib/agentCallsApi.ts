@@ -6,6 +6,7 @@ import type {
   LeadDetailResponse,
   LogResultBody,
   LogResultResponse,
+  HistoryEntry,
 } from "./apiTypes";
 
 export const AGENT_SLUG_MAP: Record<string, string> = {
@@ -66,6 +67,11 @@ export const agentCallsApi = {
     api.get(
       `/agent-calls/lead/${leadId}/detail?agentSlug=${encodeURIComponent(agentSlug)}&historyLimit=${historyLimit}`,
     ),
+
+  // Call history for every brand, not scoped to one agent. Same data the Leads
+  // drawer shows. Keyed by brand code (svg, benton, 95rm, ...).
+  leadHistory: (leadId: string): Promise<{ ok: boolean; history: Record<string, HistoryEntry[]> }> =>
+    api.get(`/agent-calls/lead/${leadId}/history`),
 
   skip: (agentSlug: string, leadId: string) =>
     api.post("/agent-calls/skip", { agentSlug, leadId }),
