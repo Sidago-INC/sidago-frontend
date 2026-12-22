@@ -14,10 +14,13 @@ import { Link } from "react-router-dom";
 import { useLogin } from "@/hooks/useAuthActions";
 import { consumeAuthNotice } from "@/lib/auth-routing";
 import { showInfoToast } from "@/lib/toast";
+import { usePersistedDraft } from "@/hooks/usePersistedDraft";
 
 export default function LoginForm() {
   const { mutate: loginAction, isPending } = useLogin();
-  const [email, setEmail] = useState("");
+  // The email is kept across remounts/reloads (see usePersistedDraft). The
+  // password is never stored.
+  const [email, setEmail] = usePersistedDraft("login:email");
   const [password, setPassword] = useState("");
 
   const [errors, setErrors] = useState<{ email?: string; password?: string }>(

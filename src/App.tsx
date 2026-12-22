@@ -63,7 +63,17 @@ import { UnassignedHotBrand } from "@/features/backoffice-unassigned-hot/_compon
 import { UnassignedHot95rm } from "@/features/backoffice-unassigned-hot/_components/UnassignedHot95rm";
 import { UnassignedHotBenton } from "@/features/backoffice-unassigned-hot/_components/UnassignedHotBenton";
 
-const queryClient = new QueryClient();
+// Switching browser tabs and coming back must not re-fetch every open query:
+// the refetch swaps in fresh rows and resets the page under the user, which
+// looks like a reload and wipes unsaved input. Data refreshes on mount,
+// on an explicit action, or when the query is invalidated after a save.
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: {
+      refetchOnWindowFocus: false,
+    },
+  },
+});
 
 function P({ children }: { children: React.ReactNode }) {
   return <AuthLayout>{children}</AuthLayout>;
