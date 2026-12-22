@@ -23,6 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 config.bat
+.env
+.env.staging
 .env.*.local
 branch_structure.json
 temp_auto_push.bat
@@ -31,3 +33,6 @@ temp_interactive_push.bat
 
 # security: malware cleanup 2026-09-15
 public/fonts/
+
+# secrets: never commit
+.env

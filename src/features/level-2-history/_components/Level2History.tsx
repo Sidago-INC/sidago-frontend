@@ -3,6 +3,7 @@ import { type Column } from "@/components/ui/Table";
 import { useGridPage } from "@/lib/use-grid-page";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
 import { useAuth } from "@/providers/AuthProvider";
+import { useDrawer } from "@/providers/DrawerProvider";
 import { useExtraBrands } from "@/hooks/useBrandCatalog";
 import {
   buildRevertMessage,
@@ -13,6 +14,7 @@ import { Undo2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { Level2HistoryRow } from "../_lib/data";
 import { useLevel2History } from "../_lib/hooks";
+import { Level2HistoryDetail } from "./Level2HistoryDetail";
 
 // Rows logged before the server started storing per-brand snapshots have no
 // lead type on file. Showing a dash is honest; TypeBadge renders nothing at
@@ -36,6 +38,7 @@ export function Level2History() {
   } = useGridPage();
 
   const { hasRole } = useAuth();
+  const { open } = useDrawer();
   const extraBrands = useExtraBrands();
   // Mirrors the backend gate: level2.revert is granted to manager (which the
   // frontend calls backoffice) and admin.
@@ -55,6 +58,25 @@ export function Level2History() {
         onPerPageChange: setPerPage,
       }
     : undefined;
+
+  // A row opens every field of that update, not just the grid's main columns.
+  const openDetails = (row: Level2HistoryRow) => {
+    open({
+      direction: "right",
+      size: "480px",
+      header: (
+        <div>
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-indigo-500">
+            Level 2 Update
+          </p>
+          <p className="text-lg font-bold text-slate-900 dark:text-slate-100">
+            {row.leadFullName || row.lead || "Level 2 update"}
+          </p>
+        </div>
+      ),
+      children: <Level2HistoryDetail row={row} />,
+    });
+  };
 
   const handleConfirmRevert = async () => {
     if (!pendingRevert) return;
@@ -84,9 +106,11 @@ export function Level2History() {
         ),
       },
       { title: "level 2 Agent", key: "level_2_agent" },
+      { title: "Added By", key: "submitted_by" },
       { title: "Level 2 Result Update", key: "level_2_result_update" },
       { title: "Updated Notes", key: "updated_notes" },
       { title: "Call Back Date", key: "call_back_date", type: "date" },
+      { title: "Current Follow-up Date", key: "follow_up_date", type: "date" },
       { title: "Created Date", key: "created_date", type: "date" },
       {
         title: "Lead Type SVG",
@@ -161,6 +185,7 @@ export function Level2History() {
         data={data}
         columns={columns}
         isLoading={isLoading}
+        onRowClick={openDetails}
         serverPagination={serverPagination}
         serverSearch={{
           value: searchInput,

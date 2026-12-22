@@ -66,6 +66,13 @@ export function LeadsStats() {
   const leadStats = useMemo(
     () => [
       {
+        id: "fix-queue",
+        label: "Fix Queue (now)",
+        value: effectiveStats?.fixQueueCount ?? 0,
+        icon: <Wrench size={18} />,
+        titleClassName: "text-sky-700 dark:text-sky-300",
+      },
+      {
         id: "leads-fixed",
         label: "Leads fixed",
         value: effectiveStats?.leadsFixed ?? 0,

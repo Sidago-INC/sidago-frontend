@@ -807,7 +807,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
             />
           </div>
 
-          <div className="min-w-0 space-y-4 xl:col-span-2">
+          <div className="min-w-0 space-y-4 lg:col-span-2">
             <CallNotesCard
               notes={form.notes}
               onChange={(value) =>

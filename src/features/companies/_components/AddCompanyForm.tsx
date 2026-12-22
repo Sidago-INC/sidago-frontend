@@ -98,8 +98,6 @@ export function AddCompanyForm() {
 
     setIsSaving(true);
     try {
-      // primaryVenue is intentionally not sent — the DB has no column for it,
-      // so it stays as form-only UI state until the schema picks it up.
       const response = (await api.post("/companies", {
         companySymbol: nextCompany.symbol,
         companyName: nextCompany.name,
@@ -110,6 +108,7 @@ export function AddCompanyForm() {
         city: nextCompany.city,
         state: nextCompany.state,
         zip: nextCompany.zip,
+        primaryVenue: nextCompany.primaryVenue,
         website: nextCompany.website,
         twitter: nextCompany.twitterHandle,
       })) as CreateCompanyResponse;
