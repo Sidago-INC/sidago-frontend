@@ -199,7 +199,7 @@ export function extraBrandStateToForm(
   return {
     leadType: state?.leadType ?? "",
     toBeCalledBy: state?.toBeCalledBy ?? "",
-    toBeCalledOn: "",
+    toBeCalledOn: state?.followUpDate ?? "",
   };
 }
 
