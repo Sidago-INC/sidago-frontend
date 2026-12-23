@@ -107,12 +107,12 @@ function getEditableState(
     svgToBeCalledBy: row.svgToBeCalledBy,
     svgHistoryCalls: defaultHistoryCalls,
     svgHistoryNotes: defaultHistoryNotes,
-    svgToBeCalledOn: row.svgLastCallDate,
+    svgToBeCalledOn: row.svgFollowUpDate ?? "",
     bentonLeadType: row.bentonLeadType,
     bentonToBeCalledBy: row.bentonToBeCalledBy,
     bentonHistoryCalls: defaultHistoryCalls,
     bentonHistoryNotes: defaultHistoryNotes,
-    bentonToBeCalledOn: row.bentonLastCallDate,
+    bentonToBeCalledOn: row.bentonFollowUpDate ?? "",
     extraBrand: isLegacyBrandCode(variant)
       ? EMPTY_EXTRA_BRAND_FORM
       : extraBrandStateToForm(row.extraBrandStates?.[variant]),
@@ -382,7 +382,7 @@ export function UnassignedHotDrawer({
       svgDiff.to_be_called_by = form.svgToBeCalledBy || null;
     }
     if (form.svgToBeCalledOn !== initialForm.svgToBeCalledOn) {
-      svgDiff.last_called_date = form.svgToBeCalledOn || null;
+      svgDiff.follow_up_date = form.svgToBeCalledOn || null;
     }
     if (Object.keys(svgDiff).length > 0) brandStates.svg = svgDiff;
 
@@ -396,7 +396,7 @@ export function UnassignedHotDrawer({
       bentonDiff.to_be_called_by = form.bentonToBeCalledBy || null;
     }
     if (form.bentonToBeCalledOn !== initialForm.bentonToBeCalledOn) {
-      bentonDiff.last_called_date = form.bentonToBeCalledOn || null;
+      bentonDiff.follow_up_date = form.bentonToBeCalledOn || null;
     }
     if (Object.keys(bentonDiff).length > 0) brandStates.benton = bentonDiff;
 
