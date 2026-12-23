@@ -2,6 +2,8 @@ export type ExtraBrandState = {
   leadType: string | null;
   toBeCalledBy: string | null;
   lastCalledDate: string | null;
+  /** The call-back date ("To Be Called On"). */
+  followUpDate?: string | null;
   dateBecomeHot: string | null;
 };
 
@@ -27,9 +29,12 @@ export type HotLeadRow = {
   svgLeadType: string;
   svgToBeCalledBy: string;
   svgLastCallDate: string;
+  /** Call-back date (follow_up_date) — the drawer's "To Be Called On". */
+  svgFollowUpDate?: string;
   bentonLeadType: string;
   bentonToBeCalledBy: string;
   bentonLastCallDate: string;
+  bentonFollowUpDate?: string;
   rm95LeadType: string;
   rm95ToBeCalledBy: string;
   rm95LastCallDate: string;
