@@ -1020,6 +1020,13 @@ export function Level2Update() {
         ),
     },
     {
+      // Read-only. Set on the Agent Calls page, not here.
+      title: "Follow-up Date",
+      key: "follow_up_date",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date} />,
+    },
+    {
       // Read-only. This used to render a date picker, but created_date is not
       // part of the POST body — and could not be, since the API rejects
       // unknown fields — so editing it changed nothing.

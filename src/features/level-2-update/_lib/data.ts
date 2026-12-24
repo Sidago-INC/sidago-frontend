@@ -31,6 +31,8 @@ export type Level2UpdateRow = {
   level_2_result_update: string;
   updated_notes: string;
   call_back_date: string;
+  // Read-only. The lead's follow-up date for this brand, set on the Calls page.
+  follow_up_date: string;
   // Read-only. Today's date while the row is local, then the server's
   // created_at. It is never sent to the API — the column used to render a date
   // picker that wrote to nothing.
@@ -129,6 +131,7 @@ export function createEmptyLevel2UpdateRow(nextId: number): Level2UpdateRow {
     level_2_result_update: "",
     updated_notes: "",
     call_back_date: "",
+    follow_up_date: "",
     created_date: todayLocal(),
     lead_type_sidago: "",
     lead_type_benton: "",
@@ -169,6 +172,7 @@ export function boardRowToUpdateRow(row: Level2BoardRow): Level2UpdateRow {
     level_2_result_update: row.resultUpdate ?? "",
     updated_notes: row.updatedNotes ?? "",
     call_back_date: row.callBackDate ?? "",
+    follow_up_date: row.followUpDate ?? "",
     created_date: row.createdAt ? row.createdAt.slice(0, 10) : "",
     lead_type_sidago: (row.leadTypeSvg ?? "") as LEAD_TYPE | "",
     lead_type_benton: (row.leadTypeBenton ?? "") as LEAD_TYPE | "",
