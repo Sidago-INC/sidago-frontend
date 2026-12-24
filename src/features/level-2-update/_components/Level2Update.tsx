@@ -1019,13 +1019,38 @@ export function Level2Update() {
           <ReadText value={row.call_back_date} />
         ),
     },
+    // Read-only. Set on the Agent Calls page, per brand.
     {
-      // Read-only. Set on the Agent Calls page, not here.
-      title: "Follow-up Date",
-      key: "follow_up_date",
+      title: "Follow-up Date SVG",
+      key: "follow_up_date_svg",
       type: "date",
-      render: (row) => <ReadText value={row.follow_up_date} />,
+      render: (row) => <ReadText value={row.follow_up_date_svg} />,
     },
+    {
+      title: "Follow-up Date Benton",
+      key: "follow_up_date_benton",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date_benton} />,
+    },
+    {
+      title: "Follow-up Date 95 RM",
+      key: "follow_up_date_95rm",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date_95rm} />,
+    },
+    ...extraBrands.map(
+      (brand): Column<Level2UpdateRow> => ({
+        title: `Follow-up Date ${brand.displayName}`,
+        key: `extra-${brand.code}-followUpDate`,
+        type: "date",
+        filterable: false,
+        sortable: false,
+        groupable: false,
+        render: (row) => (
+          <ReadText value={row.extra_follow_up_dates?.[brand.code] ?? ""} />
+        ),
+      }),
+    ),
     {
       // Read-only. This used to render a date picker, but created_date is not
       // part of the POST body — and could not be, since the API rejects

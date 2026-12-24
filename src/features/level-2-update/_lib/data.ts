@@ -31,8 +31,12 @@ export type Level2UpdateRow = {
   level_2_result_update: string;
   updated_notes: string;
   call_back_date: string;
-  // Read-only. The lead's follow-up date for this brand, set on the Calls page.
-  follow_up_date: string;
+  // Read-only. The lead's follow-up date per brand, set on the Calls page.
+  follow_up_date_svg: string;
+  follow_up_date_benton: string;
+  follow_up_date_95rm: string;
+  /** Same, for brands added after svg, benton and 95rm. Keyed by brand code. */
+  extra_follow_up_dates?: Record<string, string>;
   // Read-only. Today's date while the row is local, then the server's
   // created_at. It is never sent to the API — the column used to render a date
   // picker that wrote to nothing.
@@ -131,7 +135,9 @@ export function createEmptyLevel2UpdateRow(nextId: number): Level2UpdateRow {
     level_2_result_update: "",
     updated_notes: "",
     call_back_date: "",
-    follow_up_date: "",
+    follow_up_date_svg: "",
+    follow_up_date_benton: "",
+    follow_up_date_95rm: "",
     created_date: todayLocal(),
     lead_type_sidago: "",
     lead_type_benton: "",
@@ -172,7 +178,15 @@ export function boardRowToUpdateRow(row: Level2BoardRow): Level2UpdateRow {
     level_2_result_update: row.resultUpdate ?? "",
     updated_notes: row.updatedNotes ?? "",
     call_back_date: row.callBackDate ?? "",
-    follow_up_date: row.followUpDate ?? "",
+    follow_up_date_svg: row.followUpDateSvg ?? "",
+    follow_up_date_benton: row.followUpDateBenton ?? "",
+    follow_up_date_95rm: row.followUpDate95rm ?? "",
+    extra_follow_up_dates: Object.fromEntries(
+      Object.entries(row.extraBrandStates ?? {}).map(([code, state]) => [
+        code,
+        state.followUpDate ?? "",
+      ]),
+    ),
     created_date: row.createdAt ? row.createdAt.slice(0, 10) : "",
     lead_type_sidago: (row.leadTypeSvg ?? "") as LEAD_TYPE | "",
     lead_type_benton: (row.leadTypeBenton ?? "") as LEAD_TYPE | "",

@@ -34,8 +34,10 @@ export type Level2BoardRow = {
   resultUpdate: string | null;
   updatedNotes: string | null;
   callBackDate: string | null;
-  /** The lead's follow-up date for this brand right now. Read-only on this grid. */
-  followUpDate?: string | null;
+  /** The lead's follow-up date per brand right now. Read-only on this grid. */
+  followUpDateSvg?: string | null;
+  followUpDateBenton?: string | null;
+  followUpDate95rm?: string | null;
   createdAt: string;
   submittedByUserId: string | null;
   submittedByName: string;
