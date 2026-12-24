@@ -36,6 +36,29 @@ function HistoryCell({ count }: { count: number }) {
   );
 }
 
+// Keeps rows short when a lead is blacklisted on many brands. Up to three
+// brands are shown in full, so "+1" never replaces a single badge.
+function BlacklistedBrandsCell({ labels }: { labels: string[] }) {
+  const visible = labels.length > 3 ? labels.slice(0, 2) : labels;
+  const hidden = labels.slice(visible.length);
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {visible.map((label, index) => (
+        <Badge key={`${label}-${index}`}>{label}</Badge>
+      ))}
+      {hidden.length > 0 && (
+        <span
+          title={hidden.join(", ")}
+          aria-label={`${hidden.length} more: ${hidden.join(", ")}`}
+        >
+          <Badge>+{hidden.length}</Badge>
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function EmailBlocklistDirectory() {
   const [searchParams] = useSearchParams();
   const selectedLead = searchParams.get("lead");
@@ -199,11 +222,7 @@ export function EmailBlocklistDirectory() {
         sortable: false,
         groupable: false,
         render: (row) => (
-          <div className="flex flex-wrap gap-1.5">
-            {row.blacklistedBrands.map((brand) => (
-              <Badge key={brand}>{brandLabel(brand)}</Badge>
-            ))}
-          </div>
+          <BlacklistedBrandsCell labels={row.blacklistedBrands.map(brandLabel)} />
         ),
       },
       {
