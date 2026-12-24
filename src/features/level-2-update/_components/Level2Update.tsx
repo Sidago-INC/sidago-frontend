@@ -1041,11 +1041,24 @@ export function Level2Update() {
       ),
     },
     {
+      // Read-only. Set on the Agent Calls page, per brand.
+      title: "Follow-up Date SVG",
+      key: "follow_up_date_svg",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date_svg} />,
+    },
+    {
       title: "Lead Type Benton",
       key: "lead_type_benton",
       render: (row) => (
         <LeadTypeCell value={row.lead_type_benton} pending={isPendingRow(row)} />
       ),
+    },
+    {
+      title: "Follow-up Date Benton",
+      key: "follow_up_date_benton",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date_benton} />,
     },
     {
       title: "Lead Type 95 RM",
@@ -1054,20 +1067,40 @@ export function Level2Update() {
         <LeadTypeCell value={row.lead_type_95rm} pending={isPendingRow(row)} />
       ),
     },
-    ...extraBrands.map(
-      (brand): Column<Level2UpdateRow> => ({
-        title: `Lead Type ${brand.displayName}`,
-        key: `extra-${brand.code}-leadType`,
-        filterable: false,
-        sortable: false,
-        groupable: false,
-        render: (row) => (
-          <LeadTypeCell
-            value={row.extra_lead_types?.[brand.code] ?? ""}
-            pending={isPendingRow(row)}
-          />
-        ),
-      }),
+    {
+      title: "Follow-up Date 95 RM",
+      key: "follow_up_date_95rm",
+      type: "date",
+      render: (row) => <ReadText value={row.follow_up_date_95rm} />,
+    },
+    // Each extra brand: its lead type, then its follow-up date.
+    ...extraBrands.flatMap(
+      (brand): Column<Level2UpdateRow>[] => [
+        {
+          title: `Lead Type ${brand.displayName}`,
+          key: `extra-${brand.code}-leadType`,
+          filterable: false,
+          sortable: false,
+          groupable: false,
+          render: (row) => (
+            <LeadTypeCell
+              value={row.extra_lead_types?.[brand.code] ?? ""}
+              pending={isPendingRow(row)}
+            />
+          ),
+        },
+        {
+          title: `Follow-up Date ${brand.displayName}`,
+          key: `extra-${brand.code}-followUpDate`,
+          type: "date",
+          filterable: false,
+          sortable: false,
+          groupable: false,
+          render: (row) => (
+            <ReadText value={row.extra_follow_up_dates?.[brand.code] ?? ""} />
+          ),
+        },
+      ],
     ),
     {
       // Company-wide and live: every row for a delisted company shows it,
