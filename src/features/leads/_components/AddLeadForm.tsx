@@ -27,9 +27,22 @@ import {
 } from "../_lib/email-availability";
 import { useMemo, useState } from "react";
 
-const blankForm: LeadCreateFormValues = {
+// The page collects first and last name separately. The full name is composed
+// from them on save; the shared schema still validates it.
+type AddLeadFormValues = Omit<LeadCreateFormValues, "fullName"> & {
+  firstName: string;
+  lastName: string;
+};
+type AddLeadErrors = Partial<
+  Record<keyof AddLeadFormValues | "fullName", string>
+>;
+
+const NAME_MAX_LENGTH = 50;
+
+const blankForm: AddLeadFormValues = {
   companyId: "",
-  fullName: "",
+  firstName: "",
+  lastName: "",
   phone: "",
   phoneExtension: "",
   email: "",
@@ -52,13 +65,11 @@ const companySelectOptionsClass =
 
 export function AddLeadForm() {
   const navigate = useNavigate();
-  const [form, setForm] = useState<LeadCreateFormValues>(blankForm);
+  const [form, setForm] = useState<AddLeadFormValues>(blankForm);
   const [phones, setPhones] = useState<PhoneEntry[]>([
     { phone: "", phoneExtension: "" },
   ]);
-  const [errors, setErrors] = useState<
-    Partial<Record<keyof LeadCreateFormValues, string>>
-  >({});
+  const [errors, setErrors] = useState<AddLeadErrors>({});
   const [isSaving, setIsSaving] = useState(false);
 
   const companySelectSource = useCompanyIdSelectSource();
@@ -75,21 +86,24 @@ export function AddLeadForm() {
     [phones],
   );
 
-  const normalizedForm = useMemo(
-    () => ({
+  const normalizedForm = useMemo(() => {
+    const firstName = form.firstName.trim();
+    const lastName = form.lastName.trim();
+    return {
       companyId: form.companyId,
-      fullName: form.fullName.trim(),
+      firstName,
+      lastName,
+      fullName: [firstName, lastName].filter(Boolean).join(" "),
       phone: normalizedPhones[0]?.phone ?? form.phone.trim(),
       phoneExtension:
         normalizedPhones[0]?.phoneExtension ?? form.phoneExtension.trim(),
       email: form.email.trim(),
       role: form.role.trim(),
       otherContacts: form.otherContacts.trim(),
-    }),
-    [form, normalizedPhones],
-  );
+    };
+  }, [form, normalizedPhones]);
 
-  const updateField = (field: keyof LeadCreateFormValues, value: string) => {
+  const updateField = (field: keyof AddLeadFormValues, value: string) => {
     setForm((current) => ({ ...current, [field]: value }));
     setErrors((current) => ({ ...current, [field]: undefined }));
   };
@@ -117,7 +131,31 @@ export function AddLeadForm() {
   };
 
   const handleSave = async () => {
-    const nextErrors = validateForm(normalizedForm, leadCreateValidationSchema);
+    // The shared schema checks the shared fields, and fullName is still
+    // validated through the composed name.
+    const sharedValues: LeadCreateFormValues = {
+      companyId: normalizedForm.companyId,
+      fullName: normalizedForm.fullName,
+      phone: normalizedForm.phone,
+      phoneExtension: normalizedForm.phoneExtension,
+      email: normalizedForm.email,
+      role: normalizedForm.role,
+      otherContacts: normalizedForm.otherContacts,
+    };
+    const nextErrors: AddLeadErrors = {
+      ...validateForm(sharedValues, leadCreateValidationSchema),
+    };
+    delete nextErrors.fullName;
+    if (!normalizedForm.firstName) {
+      nextErrors.firstName = "First name is required.";
+    } else if (normalizedForm.firstName.length > NAME_MAX_LENGTH) {
+      nextErrors.firstName = `First name must be ${NAME_MAX_LENGTH} characters or fewer.`;
+    }
+    if (!normalizedForm.lastName) {
+      nextErrors.lastName = "Last name is required.";
+    } else if (normalizedForm.lastName.length > NAME_MAX_LENGTH) {
+      nextErrors.lastName = `Last name must be ${NAME_MAX_LENGTH} characters or fewer.`;
+    }
     const phonesError = validatePhonesList(normalizedPhones);
     if (phonesError && !nextErrors.phone) {
       nextErrors.phone = phonesError;
@@ -138,6 +176,8 @@ export function AddLeadForm() {
       const response = await createLead({
         companyId: normalizedForm.companyId,
         fullName: normalizedForm.fullName,
+        firstName: normalizedForm.firstName,
+        lastName: normalizedForm.lastName,
         phone: normalizedForm.phone,
         phoneExtension: normalizedForm.phoneExtension,
         phones: normalizedPhones.filter((p) => p.phone !== ""),
@@ -213,14 +253,22 @@ export function AddLeadForm() {
                 />
               </div>
               <TextInput
-                label="Full Name"
-                value={form.fullName}
+                label="First Name"
+                value={form.firstName}
                 onChange={(event) =>
-                  updateField("fullName", event.target.value)
+                  updateField("firstName", event.target.value)
                 }
-                error={errors.fullName}
+                error={errors.firstName}
                 className={inputClassName}
-                wrapperClassName="md:col-span-2"
+              />
+              <TextInput
+                label="Last Name"
+                value={form.lastName}
+                onChange={(event) =>
+                  updateField("lastName", event.target.value)
+                }
+                error={errors.lastName}
+                className={inputClassName}
               />
               <div className="md:col-span-2">
                 <PhoneListField
