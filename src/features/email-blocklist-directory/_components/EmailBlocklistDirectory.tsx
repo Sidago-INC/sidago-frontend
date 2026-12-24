@@ -20,6 +20,7 @@ import {
   type EmailBlocklistDirectoryRow,
   useEmailBlacklistDirectory,
 } from "../_lib/data";
+import { BlocklistLeadTypeBadge } from "./BlocklistLeadTypeBadge";
 import { EmailBlocklistDirectoryDrawer } from "./EmailBlocklistDirectoryDrawer";
 
 const DEFAULT_ROWS_PER_PAGE = 500;
@@ -32,6 +33,29 @@ function HistoryCell({ count }: { count: number }) {
     >
       {count > 0 ? `${count} entr${count === 1 ? "y" : "ies"}` : "-"}
     </span>
+  );
+}
+
+// Keeps rows short when a lead is blacklisted on many brands. Up to three
+// brands are shown in full, so "+1" never replaces a single badge.
+function BlacklistedBrandsCell({ labels }: { labels: string[] }) {
+  const visible = labels.length > 3 ? labels.slice(0, 2) : labels;
+  const hidden = labels.slice(visible.length);
+
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {visible.map((label, index) => (
+        <Badge key={`${label}-${index}`}>{label}</Badge>
+      ))}
+      {hidden.length > 0 && (
+        <span
+          title={hidden.join(", ")}
+          aria-label={`${hidden.length} more: ${hidden.join(", ")}`}
+        >
+          <Badge>+{hidden.length}</Badge>
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -152,7 +176,11 @@ export function EmailBlocklistDirectory() {
         key: "leadTypeSvg",
         render: (row) =>
           row.leadTypeSvg ? (
-            <TypeBadge value={row.leadTypeSvg} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadTypeSvg}
+              brand="svg"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -162,7 +190,11 @@ export function EmailBlocklistDirectory() {
         key: "leadTypeBenton",
         render: (row) =>
           row.leadTypeBenton ? (
-            <TypeBadge value={row.leadTypeBenton} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadTypeBenton}
+              brand="benton"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -172,7 +204,11 @@ export function EmailBlocklistDirectory() {
         key: "leadType95rm",
         render: (row) =>
           row.leadType95rm ? (
-            <TypeBadge value={row.leadType95rm} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadType95rm}
+              brand="95rm"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -186,11 +222,7 @@ export function EmailBlocklistDirectory() {
         sortable: false,
         groupable: false,
         render: (row) => (
-          <div className="flex flex-wrap gap-1.5">
-            {row.blacklistedBrands.map((brand) => (
-              <Badge key={brand}>{brandLabel(brand)}</Badge>
-            ))}
-          </div>
+          <BlacklistedBrandsCell labels={row.blacklistedBrands.map(brandLabel)} />
         ),
       },
       {
@@ -220,7 +252,20 @@ export function EmailBlocklistDirectory() {
         groupable: false,
         render: (row) => <HistoryCell count={row.callHistory["95rm"].length} />,
       },
-      ...buildExtraBrandLeadTypeColumns<EmailBlocklistDirectoryRow>(extraBrands),
+      ...extraBrands.flatMap((brand) =>
+        buildExtraBrandLeadTypeColumns<EmailBlocklistDirectoryRow>([brand]).map(
+          (column) => ({
+            ...column,
+            render: (row: EmailBlocklistDirectoryRow) => (
+              <BlocklistLeadTypeBadge
+                value={row.extraBrandStates?.[brand.code]?.leadType}
+                brand={brand.code}
+                blacklistedBrands={row.blacklistedBrands}
+              />
+            ),
+          }),
+        ),
+      ),
       ...extraBrands.map(
         (brand): Column<EmailBlocklistDirectoryRow> => ({
           title: `${brand.displayName} History`,
