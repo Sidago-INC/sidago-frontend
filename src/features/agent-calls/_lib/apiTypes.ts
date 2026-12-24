@@ -210,4 +210,9 @@ export type LogResultBody = {
   source?: string;
   /** The lead_phones row that was called - the outcome is recorded on it. */
   leadPhoneId?: string;
+  /**
+   * One id per logical submission, reused when the same submission is retried.
+   * The backend returns the original call log for a repeated id.
+   */
+  clientRequestId?: string;
 };
