@@ -20,6 +20,7 @@ import {
   type EmailBlocklistDirectoryRow,
   useEmailBlacklistDirectory,
 } from "../_lib/data";
+import { BlocklistLeadTypeBadge } from "./BlocklistLeadTypeBadge";
 import { EmailBlocklistDirectoryDrawer } from "./EmailBlocklistDirectoryDrawer";
 
 const DEFAULT_ROWS_PER_PAGE = 500;
@@ -152,7 +153,11 @@ export function EmailBlocklistDirectory() {
         key: "leadTypeSvg",
         render: (row) =>
           row.leadTypeSvg ? (
-            <TypeBadge value={row.leadTypeSvg} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadTypeSvg}
+              brand="svg"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -162,7 +167,11 @@ export function EmailBlocklistDirectory() {
         key: "leadTypeBenton",
         render: (row) =>
           row.leadTypeBenton ? (
-            <TypeBadge value={row.leadTypeBenton} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadTypeBenton}
+              brand="benton"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -172,7 +181,11 @@ export function EmailBlocklistDirectory() {
         key: "leadType95rm",
         render: (row) =>
           row.leadType95rm ? (
-            <TypeBadge value={row.leadType95rm} kind="lead" />
+            <BlocklistLeadTypeBadge
+              value={row.leadType95rm}
+              brand="95rm"
+              blacklistedBrands={row.blacklistedBrands}
+            />
           ) : (
             <span className="text-slate-400">-</span>
           ),
@@ -220,7 +233,20 @@ export function EmailBlocklistDirectory() {
         groupable: false,
         render: (row) => <HistoryCell count={row.callHistory["95rm"].length} />,
       },
-      ...buildExtraBrandLeadTypeColumns<EmailBlocklistDirectoryRow>(extraBrands),
+      ...extraBrands.flatMap((brand) =>
+        buildExtraBrandLeadTypeColumns<EmailBlocklistDirectoryRow>([brand]).map(
+          (column) => ({
+            ...column,
+            render: (row: EmailBlocklistDirectoryRow) => (
+              <BlocklistLeadTypeBadge
+                value={row.extraBrandStates?.[brand.code]?.leadType}
+                brand={brand.code}
+                blacklistedBrands={row.blacklistedBrands}
+              />
+            ),
+          }),
+        ),
+      ),
       ...extraBrands.map(
         (brand): Column<EmailBlocklistDirectoryRow> => ({
           title: `${brand.displayName} History`,

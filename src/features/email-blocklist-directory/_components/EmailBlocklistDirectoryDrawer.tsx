@@ -23,6 +23,7 @@ import {
   type CallHistoryEntry,
   type EmailBlocklistDirectoryRow,
 } from "../_lib/data";
+import { BlocklistLeadTypeBadge } from "./BlocklistLeadTypeBadge";
 
 type EmailBlocklistDirectoryDrawerProps = {
   row: EmailBlocklistDirectoryRow | null;
@@ -167,17 +168,6 @@ export function EmailBlocklistDirectoryDrawer({
           onCopyLink={handleCopyLink}
         />
       }
-      footer={
-        <div className="flex flex-col gap-2 bg-white px-5 py-4 dark:bg-gray-900 sm:flex-row sm:items-center sm:justify-end">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="cursor-pointer rounded border border-slate-200 px-4 py-2 text-sm font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:border-slate-600 dark:hover:bg-slate-800"
-          >
-            Close
-          </button>
-        </div>
-      }
     >
       {row && (
         <div className="space-y-5">
@@ -242,7 +232,11 @@ export function EmailBlocklistDirectoryDrawer({
               label="SVG Lead Type"
               value={
                 row.leadTypeSvg ? (
-                  <TypeBadge value={row.leadTypeSvg} kind="lead" />
+                  <BlocklistLeadTypeBadge
+                    value={row.leadTypeSvg}
+                    brand="svg"
+                    blacklistedBrands={row.blacklistedBrands}
+                  />
                 ) : (
                   "-"
                 )
@@ -252,7 +246,11 @@ export function EmailBlocklistDirectoryDrawer({
               label="Lead Type Benton"
               value={
                 row.leadTypeBenton ? (
-                  <TypeBadge value={row.leadTypeBenton} kind="lead" />
+                  <BlocklistLeadTypeBadge
+                    value={row.leadTypeBenton}
+                    brand="benton"
+                    blacklistedBrands={row.blacklistedBrands}
+                  />
                 ) : (
                   "-"
                 )
@@ -262,7 +260,11 @@ export function EmailBlocklistDirectoryDrawer({
               label="Lead Type 95RM"
               value={
                 row.leadType95rm ? (
-                  <TypeBadge value={row.leadType95rm} kind="lead" />
+                  <BlocklistLeadTypeBadge
+                    value={row.leadType95rm}
+                    brand="95rm"
+                    blacklistedBrands={row.blacklistedBrands}
+                  />
                 ) : (
                   "-"
                 )
@@ -275,7 +277,15 @@ export function EmailBlocklistDirectoryDrawer({
                   key={brand.code}
                   label={`Lead Type ${brand.displayName}`}
                   value={
-                    leadType ? <TypeBadge value={leadType} kind="lead" /> : "-"
+                    leadType ? (
+                      <BlocklistLeadTypeBadge
+                        value={leadType}
+                        brand={brand.code}
+                        blacklistedBrands={row.blacklistedBrands}
+                      />
+                    ) : (
+                      "-"
+                    )
                   }
                 />
               );
