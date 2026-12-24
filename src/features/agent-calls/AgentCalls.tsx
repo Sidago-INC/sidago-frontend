@@ -47,6 +47,13 @@ import {
   notesToSubmit,
 } from "./_lib/outcomePayload";
 import {
+  isRepeatOfSaved,
+  requestIdFor,
+  submitKey,
+  type PendingSubmit,
+  type SavedResult,
+} from "./_lib/logResultGuard";
+import {
   emptyForm,
   formAfterDetail,
   formForLead,
@@ -126,6 +133,10 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
   // Set synchronously on click: two fast clicks land before React re-renders,
   // so the outcomeLoading state alone would let both through.
   const outcomeBusyRef = useRef(false);
+  // The request id of the submission in flight (reused when it is retried) and
+  // the result last saved on the lead still on screen (see logResultGuard.ts).
+  const pendingSubmitRef = useRef<PendingSubmit | null>(null);
+  const lastSavedRef = useRef<SavedResult | null>(null);
   // The queue is reloaded from several places (mount, the 90s refetch, after a
   // logged result). Only the newest request may update the screen, so a slow
   // older response can never put back a lead that has already been worked.
@@ -409,6 +420,11 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     }
   };
 
+  // A different lead on screen is a different submission: forget the last save.
+  useEffect(() => {
+    lastSavedRef.current = null;
+  }, [currentLead?.leadId]);
+
   const handleOutcome = async (resultCode: string) => {
     if (!currentLead || outcomeBusyRef.current) return;
     // Without this lead's details the buttons are disabled; this guards a
@@ -438,6 +454,12 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     }
 
     const leadId = currentLead.leadId;
+    // The same result on this lead and this phone was just saved, and the lead
+    // is still on screen: do not log it a second time.
+    if (isRepeatOfSaved(lastSavedRef.current, { leadId, phoneId: selectedPhoneId, resultCode })) {
+      setOutcomeStatus({ text: `${resultCode} is already saved for this lead`, busy: false });
+      return;
+    }
     // Only text typed for this call is submitted; prefilled history never is.
     const submittedNotes = notesToSubmit(form.notes);
     // The Call Back Date is sent only when the agent changed it on this screen.
@@ -450,6 +472,20 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
           ? pickedCallBackRef.current.date
           : null,
     });
+    // One id per logical submission: a retry after a failed request sends the
+    // same id, so the backend cannot write the call log twice.
+    const req = requestIdFor(
+      pendingSubmitRef.current,
+      submitKey({
+        leadId,
+        resultCode,
+        notes: submittedNotes ?? "",
+        followUpDate,
+        phoneId: selectedPhoneId,
+      }),
+      () => globalThis.crypto.randomUUID(),
+    );
+    pendingSubmitRef.current = req.pending;
     outcomeBusyRef.current = true;
     setOutcomeLoading(true);
     setOutcomeStatus({ text: `Saving ${resultCode}…`, busy: true });
@@ -479,6 +515,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
           followUpDate,
           source: "manual",
           leadPhoneId: selectedPhoneId ?? undefined,
+          clientRequestId: req.id,
         });
         // Call Lead Back books two call backs; any other result ends the
         // notice left by an earlier one.
@@ -493,6 +530,8 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
         );
       }
       saved = true;
+      pendingSubmitRef.current = null;
+      lastSavedRef.current = { leadId, phoneId: selectedPhoneId, resultCode };
       // The picked date has been used (or replaced by the result's own rule).
       if (pickedCallBackRef.current?.leadId === leadId) {
         pickedCallBackRef.current = null;
