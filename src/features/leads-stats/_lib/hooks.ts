@@ -99,6 +99,28 @@ export function useLeadStatsSummary(from: Date, to: Date) {
   });
 }
 
+// Degraded Leads: leads sent to VOID on one day. The page passes the browser's
+// local yesterday so the card matches the day the user is looking at.
+type LeadStatsDegradedResponse = {
+  ok: true;
+  date: string;
+  count: number;
+};
+
+export function useDegradedLeads(date: string) {
+  return useQuery({
+    queryKey: ["lead-stats-degraded", date],
+    queryFn: async () => {
+      const params = new URLSearchParams({ date });
+      const json = (await api.get(
+        `/lead-stats/degraded?${params.toString()}`,
+      )) as LeadStatsDegradedResponse;
+      return json;
+    },
+    staleTime: 60_000,
+  });
+}
+
 export function useLeadStatsDetail(
   flagType: LeadStatsFlagType | null,
   from: string,
