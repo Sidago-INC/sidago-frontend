@@ -1,11 +1,19 @@
 
 
 import { DateRangePicker, SimpleStatusCard } from "@/components/ui";
-import { Ban, CircleOff, Target, RefreshCcw, Wrench } from "lucide-react";
+import {
+  Ban,
+  CircleOff,
+  Target,
+  RefreshCcw,
+  TrendingDown,
+  Wrench,
+} from "lucide-react";
 import { type DateRange } from "react-day-picker";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useDrawer } from "@/providers/DrawerProvider";
 import {
+  useDegradedLeads,
   useLeadStatsSummary,
   useLeadStatsSocket,
   toYMD,
@@ -43,7 +51,18 @@ export function LeadsStats() {
 
   const effectiveStats = socketStats ?? stats;
 
-  const openDrilldown = (label: string, flagType: LeadStatsFlagType) => {
+  // Degraded Leads is always yesterday (local time), whatever range is picked.
+  const yesterday = new Date();
+  yesterday.setDate(yesterday.getDate() - 1);
+  const yesterdayStr = toYMD(yesterday);
+  const { data: degraded, isLoading: degradedLoading } =
+    useDegradedLeads(yesterdayStr);
+
+  const openDrilldown = (
+    label: string,
+    flagType: LeadStatsFlagType,
+    range: { from: string; to: string } = { from: fromStr, to: toStr },
+  ) => {
     open({
       direction: "right",
       size: "480px",
@@ -58,7 +77,11 @@ export function LeadsStats() {
         </div>
       ),
       children: (
-        <LeadStatsDrilldown flagType={flagType} from={fromStr} to={toStr} />
+        <LeadStatsDrilldown
+          flagType={flagType}
+          from={range.from}
+          to={range.to}
+        />
       ),
     });
   };
@@ -113,6 +136,16 @@ export function LeadsStats() {
         flagType: "void" as LeadStatsFlagType,
       },
       {
+        id: "degraded-leads",
+        label: "Degraded Leads (sent to VOID yesterday)",
+        value: degraded?.count ?? 0,
+        loading: degradedLoading,
+        icon: <TrendingDown size={18} />,
+        titleClassName: "text-orange-700 dark:text-orange-300",
+        flagType: "void" as LeadStatsFlagType,
+        drillRange: { from: yesterdayStr, to: yesterdayStr },
+      },
+      {
         id: "leads-sent-to-dnc",
         label: "Leads sent to DNC",
         value: effectiveStats?.leadsSentToDnc ?? 0,
@@ -121,7 +154,7 @@ export function LeadsStats() {
         flagType: "dnc" as LeadStatsFlagType,
       },
     ],
-    [effectiveStats],
+    [effectiveStats, degraded, degradedLoading, yesterdayStr],
   );
 
   return (
@@ -158,7 +191,11 @@ export function LeadsStats() {
             <div
               key={item.id}
               onClick={() =>
-                openDrilldown(item.label, item.flagType as LeadStatsFlagType)
+                openDrilldown(
+                  item.label,
+                  item.flagType as LeadStatsFlagType,
+                  item.drillRange,
+                )
               }
               className="cursor-pointer"
             >
@@ -169,7 +206,9 @@ export function LeadsStats() {
                     <span>{item.label}</span>
                   </span>
                 }
-                value={isLoading ? "—" : item.value}
+                value={
+                  (item.loading ?? isLoading) ? "—" : item.value
+                }
                 className="border-slate-200 dark:border-slate-800 dark:bg-slate-900"
                 valueClassName="text-xl font-bold text-slate-900 dark:text-slate-100"
               />
