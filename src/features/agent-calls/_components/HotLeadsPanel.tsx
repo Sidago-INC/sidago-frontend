@@ -1,6 +1,7 @@
 import { Eye, Flame, PhoneCall } from "lucide-react";
 import { Drawer } from "@/components/ui";
 import type { QueueLead } from "../_lib/apiTypes";
+import { isBookedCallBack } from "../_lib/clickToCall";
 import type { DialerController } from "../_lib/useDialer";
 
 const ZONES: Record<string, string> = {
@@ -46,6 +47,7 @@ export function HotLeadsPanel({
   onCall: (lead: QueueLead) => void;
   onOpenLead: ((lead: QueueLead) => void) | null;
 }) {
+  const title = dialer.mode === "ringbaba" ? "Hot leads and callbacks today" : "Hot leads today";
   const canCall = dialer.sessionOpen && !dialer.activeCall && !dialer.busy;
   const why = !dialer.available
     ? null
@@ -63,7 +65,7 @@ export function HotLeadsPanel({
       header={
         <div className="flex items-center gap-2">
           <Flame className="h-5 w-5 text-rose-600" />
-          <span className="text-base font-bold text-slate-800 dark:text-gray-100">Hot leads today ({hotLeads.length})</span>
+          <span className="text-base font-bold text-slate-800 dark:text-gray-100">{title} ({hotLeads.length})</span>
         </div>
       }
     >
@@ -74,7 +76,7 @@ export function HotLeadsPanel({
         </p>
         {why && <p data-testid="hot-leads-why" className="text-xs text-slate-500 dark:text-gray-400">{why}</p>}
         {hotLeads.length === 0 && (
-          <p className="py-8 text-center text-sm text-slate-500 dark:text-gray-400">No Hot leads due right now.</p>
+          <p className="py-8 text-center text-sm text-slate-500 dark:text-gray-400">{dialer.mode === "ringbaba" ? "No Hot leads or callbacks due right now." : "No Hot leads due right now."}</p>
         )}
         <ul className="space-y-2">
           {hotLeads.map((lead) => {
@@ -84,7 +86,12 @@ export function HotLeadsPanel({
               <li key={lead.leadId} data-testid="hot-lead-row" data-lead-id={lead.leadId} className="rounded-xl border border-slate-200 p-3 dark:border-gray-800">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-slate-800 dark:text-gray-100">{lead.fullName}</p>
+                    <p className="truncate font-semibold text-slate-800 dark:text-gray-100">
+                      {lead.fullName}
+                      {isBookedCallBack(lead) && (
+                        <span data-testid="callback-badge" className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-xs font-semibold text-sky-800 dark:bg-sky-950/60 dark:text-sky-200">Callback</span>
+                      )}
+                    </p>
                     <p className="truncate text-xs text-slate-500 dark:text-gray-400">
                       {[lead.companySymbol, lead.companyName].filter(Boolean).join(" · ")}
                     </p>

@@ -200,6 +200,10 @@ export function describeNothingToDial(
       const cap = n?.dailyCap ? ` of ${plural(n.dailyCap, "lead")}` : "";
       return `You have reached today's dialer limit${cap}. The dialer has more leads for you tomorrow. You can still call your Hot leads yourself.`;
     }
+    case "safety_stop":
+      return `The dialer has stopped for ${brand} until tomorrow to protect your phone numbers: too many calls today were dropped, very short or refused. Please tell your manager.`;
+    case "brand_daily_limit":
+      return `${brand} has made all its dialer calls for today. The dialer goes on tomorrow. You can still call your Hot leads yourself.`;
     case "no_caller_id":
       return "Every caller-ID number is resting or has reached its daily limit, so the dialer cannot place calls right now. Please tell your manager.";
     case "dialer_refused_leads":

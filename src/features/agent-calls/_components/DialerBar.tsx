@@ -201,7 +201,7 @@ export function DialerBar({
             }`}
             title="Hot leads and callbacks due today. The dialer never calls these: you call them yourself."
           >
-            <Flame aria-hidden="true" className="h-4 w-4" /> Hot leads today
+            <Flame aria-hidden="true" className="h-4 w-4" /> {dialer.mode === "ringbaba" ? "Hot leads and callbacks" : "Hot leads today"}
             <span className={`rounded-full px-1.5 text-xs tabular-nums ${hotCount > 0 ? "bg-white/25" : "bg-slate-200 dark:bg-gray-700"}`}>{hotCount}</span>
           </button>
           {!dialer.sessionOpen && (

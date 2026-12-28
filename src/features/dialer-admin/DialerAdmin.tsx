@@ -106,13 +106,14 @@ export function DialerAdmin() {
 
       <LiveSection />
       {overview && <StatusSection o={overview} />}
-      {overview && <BrandSettingsSection brands={overview.brands} act={act} />}
+      {overview && <BrandSettingsSection ringbaba={overview.mode === "ringbaba"} brands={overview.brands} act={act} />}
       <BatchesSection batches={batches} />
       {overview && <UndialableLeadsSection brands={overview.brands.filter((b) => b.isActive)} />}
-      <AgentsSection agents={agents} act={act} />
-      {overview && <NumbersSection numbers={numbers} brands={overview.brands} act={act} />}
+      {overview?.mode === "ringbaba" ? <RingbabaAgentsSection agents={agents} /> : <AgentsSection agents={agents} act={act} />}
+      {overview && <NumbersSection ringbaba={overview.mode === "ringbaba"} numbers={numbers} brands={overview.brands} act={act} />}
       {overview && (
         <RecordingsSection
+          ringbaba={overview.mode === "ringbaba"}
           recordings={recordings}
           brands={overview.brands}
           agents={agents}
@@ -164,7 +165,7 @@ function StatusSection({ o }: { o: Overview }) {
 }
 
 // ── Brand settings ──────────────────────────────────────────────────────────
-function BrandSettingsSection({ brands, act }: { brands: BrandWithSettings[]; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
+function BrandSettingsSection({ brands, act, ringbaba }: { ringbaba: boolean; brands: BrandWithSettings[]; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
   return (
     <Section
       title="Brands"
@@ -172,14 +173,20 @@ function BrandSettingsSection({ brands, act }: { brands: BrandWithSettings[]; ac
     >
       <div className="space-y-3">
         {brands.filter((b) => b.isActive).map((b) => (
-          <BrandSettingsRow key={b.id} brand={b} act={act} />
+          <BrandSettingsRow key={b.id} brand={b} act={act} ringbaba={ringbaba} />
         ))}
       </div>
     </Section>
   );
 }
 
-function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
+const STOPPED: Record<string, string> = {
+  too_many_dropped: "too many people answered and got no agent",
+  too_many_short: "too many calls ended within 6 seconds",
+  too_many_refused: "RingBABA refused too many numbers (for example do-not-call)",
+};
+
+function BrandSettingsRow({ brand, act, ringbaba }: { ringbaba: boolean; brand: BrandWithSettings; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
   const [s, setS] = useState<DialerSettings>(brand.settings);
   useEffect(() => setS(brand.settings), [brand.settings]);
   const set = <K extends keyof DialerSettings>(k: K, v: DialerSettings[K]) => setS((p) => ({ ...p, [k]: v }));
@@ -213,8 +220,8 @@ function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: 
         </button>
       </div>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        {field("VICIdial campaign", <input data-testid={`brand-${brand.code}-campaign`} className={input} value={s.campaignId} onChange={(e) => set("campaignId", e.target.value)} />)}
-        {field("VICIdial list ID", <input data-testid={`brand-${brand.code}-list`} className={input} value={s.listId} onChange={(e) => set("listId", e.target.value)} />)}
+        {field(ringbaba ? "RingBABA campaign name" : "VICIdial campaign", <input data-testid={`brand-${brand.code}-campaign`} className={input} value={s.campaignId} onChange={(e) => set("campaignId", e.target.value)} />)}
+        {!ringbaba && field("VICIdial list ID", <input data-testid={`brand-${brand.code}-list`} className={input} value={s.listId} onChange={(e) => set("listId", e.target.value)} />)}
         {field(
           "Leads kept in the dialer per ready agent (0 = set automatically from lines per agent)",
           <input type="number" min={0} max={50} step={1} data-testid={`brand-${brand.code}-leads-per-agent`} className={input} value={s.leadsPerReadyAgent} onChange={(e) => set("leadsPerReadyAgent", Number(e.target.value))} />,
@@ -224,8 +231,30 @@ function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: 
         {field("Calling until (local)", <input type="time" data-testid={`brand-${brand.code}-window-end`} className={input} value={s.callingWindowEnd} onChange={(e) => set("callingWindowEnd", e.target.value)} />)}
         {field("Retry a dropped call after (min)", <input type="number" min={5} data-testid={`brand-${brand.code}-retry`} className={input} value={s.abandonedCooldownMinutes} onChange={(e) => set("abandonedCooldownMinutes", Number(e.target.value))} />)}
       </div>
+      {ringbaba && brand.protection && (
+        <div
+          data-testid={`brand-${brand.code}-protection`}
+          className={`mt-3 rounded-lg p-3 text-sm ${
+            brand.protection.stop
+              ? "bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-200"
+              : "bg-slate-50 text-slate-700 dark:bg-gray-800/60 dark:text-gray-200"
+          }`}
+        >
+          <p>
+            <b>Calls today: {brand.protection.callsToday} of {brand.protection.callsPerDay}.</b>{" "}
+            {brand.protection.stop ? `Stopped until tomorrow: ${STOPPED[brand.protection.stop]}.` : "No safety stop."}
+          </p>
+          <p className="mt-1 text-xs">
+            A new number makes at most 20 calls a day on its first 3 days, 30 on the next 4 and 50 on the next 7, then up to
+            its own limit, never above 100.
+          </p>
+          <div className="mt-2 max-w-52">
+            {field("Most calls for this brand per day", <input type="number" min={1} max={5000} data-testid={`brand-${brand.code}-brand-cap`} className={input} value={s.dailyCallsPerBrand ?? 150} onChange={(e) => set("dailyCallsPerBrand", Number(e.target.value))} />)}
+          </div>
+        </div>
+      )}
       <div className="mt-3 rounded-lg bg-slate-50 p-3 dark:bg-gray-800/60">
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-gray-400">Pacing (sent to the VICIdial campaign)</p>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-gray-400">Pacing (sent to the {ringbaba ? "RingBABA" : "VICIdial"} campaign)</p>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {field("Most lines per free agent", <input type="number" min={1} max={10} step={0.5} data-testid={`brand-${brand.code}-max-lines`} className={input} value={s.maxLinesPerAgent} onChange={(e) => set("maxLinesPerAgent", Number(e.target.value))} />)}
           {field("Ring time before giving up (s)", <input type="number" min={15} max={60} data-testid={`brand-${brand.code}-ring`} className={input} value={s.ringSeconds} onChange={(e) => set("ringSeconds", Number(e.target.value))} />)}
@@ -236,40 +265,90 @@ function BrandSettingsRow({ brand, act }: { brand: BrandWithSettings; act: (fn: 
               <input type="number" min={0.1} max={50} step={0.1} data-testid={`brand-${brand.code}-dropped-limit`} className={input} value={s.droppedCallLimitPercent ?? 2.5} onChange={(e) => set("droppedCallLimitPercent", Number(e.target.value))} />,
             )}
         </div>
-        {brand.settings.gentleSingleAgent !== undefined && (
-          <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-gray-200">
-            <input
-              type="checkbox"
-              className="mt-0.5"
-              data-testid={`brand-${brand.code}-gentle`}
-              checked={Boolean(s.gentleSingleAgent)}
-              onChange={(e) => set("gentleSingleAgent", e.target.checked)}
-            />
-            <span>
-              <b>Gentler dialing with one agent.</b> While only one agent is dialing, the dialer rings one line at a time
-              for them, so two people cannot answer at once and one be hung up on. It goes back to the lines set above as
-              soon as a second agent is ready.
-            </span>
-          </label>
+        {ringbaba ? (
+          <div className="mt-3 space-y-2 text-xs text-slate-500 dark:text-gray-400">
+            <p>
+              RingBABA rings up to this many people at once for each agent, also when only one agent is dialing. If two
+              people answer together, one of them is hung up on, so lower the number if dropped calls go up.
+            </p>
+            <p>
+              Dialing stops for the brand until the next day when dropped calls (answered with no agent free) pass this limit
+              or 2%, whichever is lower, once there are at least 3. Ring time should be long enough for voicemail to pick up
+              (about 26 seconds).
+            </p>
+          </div>
+        ) : (
+          <>
+            {brand.settings.gentleSingleAgent !== undefined && (
+              <label className="mt-3 flex cursor-pointer items-start gap-2 text-sm text-slate-700 dark:text-gray-200">
+                <input
+                  type="checkbox"
+                  className="mt-0.5"
+                  data-testid={`brand-${brand.code}-gentle`}
+                  checked={Boolean(s.gentleSingleAgent)}
+                  onChange={(e) => set("gentleSingleAgent", e.target.checked)}
+                />
+                <span>
+                  <b>Gentler dialing with one agent.</b> While only one agent is dialing, the dialer rings one line at a time
+                  for them, so two people cannot answer at once and one be hung up on. It goes back to the lines set above as
+                  soon as a second agent is ready.
+                </span>
+              </label>
+            )}
+            <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
+              Leads kept per agent at 0 lets the dialer decide from the lines per agent, so a change to the lines needs no
+              second change here. The dropped-call limit only decides when the live view says "over the limit"; the limit
+              the dialer itself keeps to is set on the VICIdial campaign, so keep the two equal.
+            </p>
+            <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
+              The dialer rings several leads at once for each free agent, because most calls are not answered. VICIdial
+              adjusts how many by itself from the live answer rate, never above the number set here, and slows down before
+              dropped calls (answered with no agent free) pass 2.5% of calls. It rings them at the same moment: there is no
+              gap between leads. Whoever answers first goes to a free agent. Ring time should be long enough for voicemail
+              to pick up (about 26 seconds).
+            </p>
+          </>
         )}
-        <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
-          Leads kept per agent at 0 lets the dialer decide from the lines per agent, so a change to the lines needs no
-          second change here. The dropped-call limit only decides when the live view says "over the limit"; the limit
-          the dialer itself keeps to is set on the VICIdial campaign, so keep the two equal.
-        </p>
-        <p className="mt-2 text-xs text-slate-500 dark:text-gray-400">
-          The dialer rings several leads at once for each free agent, because most calls are not answered. VICIdial
-          adjusts how many by itself from the live answer rate, never above the number set here, and slows down before
-          dropped calls (answered with no agent free) pass 2.5% of calls. It rings them at the same moment: there is no
-          gap between leads. Whoever answers first goes to a free agent. Ring time should be long enough for voicemail
-          to pick up (about 26 seconds).
-        </p>
       </div>
     </div>
   );
 }
 
 // ── Agents ──────────────────────────────────────────────────────────────────
+/** RingBABA has no logins to store: it knows an agent by their Sidago user id, set in RingBABA. */
+function RingbabaAgentsSection({ agents }: { agents: AgentAccount[] }) {
+  return (
+    <Section
+      title="Agents"
+      hint="No password is stored here: an agent's phone signs in by itself when they start dialing. In RingBABA, each agent who dials needs their user ID below as external ID, and a group of their own with the name shown."
+    >
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[720px]" data-testid="ringbaba-agents">
+          <thead>
+            <tr className="border-b border-slate-200 dark:border-gray-800">
+              <th className={th}>Agent</th>
+              <th className={th}>User ID (RingBABA external ID)</th>
+              <th className={th}>RingBABA group name</th>
+            </tr>
+          </thead>
+          <tbody>
+            {agents.map((a) => (
+              <tr key={a.userId} className="border-b border-slate-100 dark:border-gray-800">
+                <td className={td}>
+                  <div className="font-semibold">{a.fullName}</div>
+                  <div className="text-xs text-slate-500 dark:text-gray-400">{a.slug} · {a.brandCodes}</div>
+                </td>
+                <td className={`${td} select-all font-mono text-xs`}>{a.userId}</td>
+                <td className={`${td} select-all font-mono text-xs`}>sidago-{a.userId}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Section>
+  );
+}
+
 function AgentsSection({ agents, act }: { agents: AgentAccount[]; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
   return (
     <Section
@@ -346,10 +425,10 @@ function AgentRow({ agent, act }: { agent: AgentAccount; act: (fn: () => Promise
 }
 
 // ── Caller-ID numbers ───────────────────────────────────────────────────────
-function NumbersSection({ numbers, brands, act }: { numbers: CallerIdNumber[]; brands: BrandWithSettings[]; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
+function NumbersSection({ numbers, brands, act, ringbaba }: { ringbaba: boolean; numbers: CallerIdNumber[]; brands: BrandWithSettings[]; act: (fn: () => Promise<unknown>, done?: string) => Promise<void> }) {
   const [brandCode, setBrandCode] = useState(brands[0]?.code ?? "");
   const [number, setNumber] = useState("");
-  const [cap, setCap] = useState(150);
+  const [cap, setCap] = useState(ringbaba ? 100 : 150);
   return (
     <Section
       title="Caller-ID numbers"
@@ -401,7 +480,7 @@ function NumbersSection({ numbers, brands, act }: { numbers: CallerIdNumber[]; b
               </tr>
             ))}
             {numbers.length === 0 && (
-              <tr><td className={td} colSpan={6}>No numbers yet. Without numbers, VICIdial uses the campaign's default caller ID.</td></tr>
+              <tr><td className={td} colSpan={6}>No numbers yet. {ringbaba ? "Without a number, no calls go out." : "Without numbers, VICIdial uses the campaign's default caller ID."}</td></tr>
             )}
           </tbody>
         </table>
@@ -452,6 +531,7 @@ function DialerStateBadge({ row }: { row: RecordingCheckRow }) {
 }
 
 function RecordingsSection({
+  ringbaba,
   recordings,
   brands,
   agents,
@@ -462,6 +542,7 @@ function RecordingsSection({
   onError,
   onNotice,
 }: {
+  ringbaba: boolean;
   recordings: Recording[];
   brands: BrandWithSettings[];
   agents: AgentAccount[];
@@ -537,7 +618,7 @@ function RecordingsSection({
       },
       autoload
         ? "Recording uploaded. Approve it and it is sent to the dialer automatically."
-        : "Recording uploaded — approve it, then copy it into VICIdial and mark it loaded",
+        : `Recording uploaded — approve it, then copy it into ${ringbaba ? "RingBABA" : "VICIdial"} and mark it loaded`,
     );
 
   const approve = async (r: Recording) => {
@@ -629,7 +710,7 @@ function RecordingsSection({
         <p className="text-xs text-slate-500 dark:text-gray-400">
           {autoload
             ? "Automatic loading is on: approving a recording sends its file to the dialer, and “in the dialer” is set and cleared by the check, never by hand."
-            : "Automatic loading is off: after approving, copy the file into VICIdial under the VICIdial file name and tick Loaded. Check now tells you whether the file is really there; it changes nothing."}
+            : `Automatic loading is off: after approving, copy the file into ${ringbaba ? "RingBABA" : "VICIdial"} under the file name in the list and tick Loaded. Check now tells you whether the file is really there; it changes nothing.`}
         </p>
       </div>
 
@@ -689,7 +770,7 @@ function RecordingsSection({
         <table className="w-full min-w-[900px]">
           <thead>
             <tr className="border-b border-slate-200 dark:border-gray-800">
-              <th className={th}>Brand / agent</th><th className={th}>Category</th><th className={th}>VICIdial file</th>
+              <th className={th}>Brand / agent</th><th className={th}>Category</th><th className={th}>{ringbaba ? "File name" : "VICIdial file"}</th>
               <th className={th}>Length</th><th className={th}>Status</th><th className={th}>In the dialer</th><th className={th}></th>
             </tr>
           </thead>

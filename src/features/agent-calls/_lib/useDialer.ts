@@ -12,6 +12,7 @@ import {
   type DialerStatus,
   type SimulatorStatus,
 } from "./dialerApi";
+import { forgetPhone, openPhone, phoneBelongsHere, rememberPhone } from "./ringbabaPhone";
 import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
 
 const HEARTBEAT_MS = 30_000;
@@ -188,6 +189,24 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     return () => clearInterval(id);
   }, [sessionOpen, agentSlug]);
 
+  // RingBABA: the agent's browser phone, a hidden frame that carries the sound.
+  // Only in the tab that started dialing (it survives a refresh there): a
+  // manager looking at this agent's page must not take over their phone.
+  const phoneWanted = mode === "ringbaba" && sessionOpen && phoneBelongsHere(agentSlug);
+  useEffect(() => {
+    if (!phoneWanted) return;
+    return openPhone({
+      token: () => dialerApi.phoneToken(agentSlug).then((r) => r.token),
+      onReady: () => {
+        dialerApi
+          .phoneReady(agentSlug)
+          .then((r) => setStatus((s) => (s === "starting" ? r.status : s)))
+          .catch((err) => setError(errMessage(err)));
+      },
+      onError: setError,
+    });
+  }, [phoneWanted, agentSlug]);
+
   const refreshActivity = useCallback(async () => {
     try {
       const a = await dialerApi.activity(agentSlug);
@@ -237,6 +256,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     () =>
       run(async () => {
         const res = await dialerApi.start(agentSlug);
+        if (res.mode === "ringbaba") rememberPhone(agentSlug);
         setMode(res.mode);
         setAgentScreen(res.agentScreen);
         setStatus(res.session?.status ?? "ready");
@@ -271,6 +291,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     () =>
       run(async () => {
         await dialerApi.stop(agentSlug);
+        forgetPhone(agentSlug);
         setAutoRun(false);
         setStatus("ended");
         setAgentScreen(null);
@@ -304,7 +325,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
         setNotice(
           isSimulator
             ? "Calling. In the simulator the person answers straight away: talk, then pick an outcome below."
-            : "Calling through VICIdial. Talk when they answer, then pick an outcome below.",
+            : "Calling. Talk when they answer, then pick an outcome below.",
         );
         return res;
       }),

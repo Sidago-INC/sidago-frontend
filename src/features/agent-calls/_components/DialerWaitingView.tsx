@@ -188,7 +188,9 @@ export function DialerWaitingView({
             onClick={onOpenHot}
             className="dialer-focus mt-5 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg bg-rose-600 px-4 text-sm font-semibold text-white transition-colors hover:bg-rose-500"
           >
-            <Flame aria-hidden="true" className="h-4 w-4" /> {hotCount} Hot {hotCount === 1 ? "lead is" : "leads are"} due today: call them yourself
+            <Flame aria-hidden="true" className="h-4 w-4" /> {dialer.mode === "ringbaba"
+              ? `${hotCount} Hot ${hotCount === 1 ? "lead or callback is" : "leads and callbacks are"} due: call them yourself`
+              : `${hotCount} Hot ${hotCount === 1 ? "lead is" : "leads are"} due today: call them yourself`}
           </button>
         )}
       </section>
