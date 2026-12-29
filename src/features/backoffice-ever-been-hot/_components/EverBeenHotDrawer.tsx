@@ -47,6 +47,13 @@ import {
   type LeadPatchBody,
 } from "@/features/backoffice-shared/use-update-lead";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
+import { LeadEmailsCard } from "@/features/lead-emails/_components/LeadEmailsCard";
+import {
+  formatHistoryCalls,
+  formatHistoryNotes,
+  historyForBrand,
+  useLeadCallHistory,
+} from "@/features/backoffice-currently-hot/_lib/use-lead-call-history";
 
 type EverBeenHotDrawerProps = {
   data: EverBeenHotRow[];
@@ -58,13 +65,6 @@ type EverBeenHotDrawerProps = {
 };
 
 const iconClass = "w-4 h-4 stroke-[2]";
-const defaultHistoryCalls = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
-const defaultHistoryNotes = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
-
 type EditableDrawerState = {
   companyName: string;
   contactType: string;
@@ -76,13 +76,9 @@ type EditableDrawerState = {
   otherContacts: string;
   svgLeadType: string;
   svgToBeCalledBy: string;
-  svgHistoryCalls: string;
-  svgHistoryNotes: string;
   svgToBeCalledOn: string;
   bentonLeadType: string;
   bentonToBeCalledBy: string;
-  bentonHistoryCalls: string;
-  bentonHistoryNotes: string;
   bentonToBeCalledOn: string;
   extraBrand: ExtraBrandFormState;
 };
@@ -102,13 +98,9 @@ function getEditableState(
     otherContacts: "",
     svgLeadType: row.svgLeadType,
     svgToBeCalledBy: row.svgToBeCalledBy,
-    svgHistoryCalls: defaultHistoryCalls,
-    svgHistoryNotes: defaultHistoryNotes,
     svgToBeCalledOn: row.svgFollowUpDate ?? "",
     bentonLeadType: row.bentonLeadType,
     bentonToBeCalledBy: row.bentonToBeCalledBy,
-    bentonHistoryCalls: defaultHistoryCalls,
-    bentonHistoryNotes: defaultHistoryNotes,
     bentonToBeCalledOn: row.bentonFollowUpDate ?? "",
     extraBrand: isLegacyBrandCode(variant)
       ? EMPTY_EXTRA_BRAND_FORM
@@ -186,6 +178,9 @@ export function EverBeenHotDrawer({
   const row = selectedIndex === null ? null : (data[selectedIndex] ?? null);
   const rowKey = row?.email ?? "";
   const drawerOpen = row !== null && selectedIndex !== null;
+  // Real call history for this lead (same data as the Leads drawer). The
+  // History fields are read-only and derived from it at render time.
+  const { data: callHistory } = useLeadCallHistory(row?.leadId);
   const initialForm = useMemo(
     () => (row ? getEditableState(row, variant) : null),
     [row, variant],
@@ -592,10 +587,16 @@ export function EverBeenHotDrawer({
           </EditableField>
           <PreferredPhoneHint />
           <EditableField label="Email">
-            <EmailInput
-              value={form.email}
-              onChange={(event) => updateForm("email", event.target.value)}
-              className="text-xs font-semibold"
+            <LeadEmailsCard
+              leadId={row.leadId}
+              confirmMethod="agent_promoted"
+              fallback={
+                <EmailInput
+                  value={form.email}
+                  onChange={(event) => updateForm("email", event.target.value)}
+                  className="text-xs font-semibold"
+                />
+              }
             />
           </EditableField>
         </DetailCard>
@@ -722,7 +723,7 @@ export function EverBeenHotDrawer({
           </EditableField>
           <EditableField label="History Calls" align="stack">
             <Textarea
-              value={form.svgHistoryCalls}
+              value={formatHistoryCalls(historyForBrand(callHistory, "svg"))}
               readOnly
               rows={4}
               className="cursor-default resize-none bg-slate-100/80 text-xs font-semibold leading-5 dark:bg-slate-900/50"
@@ -730,7 +731,7 @@ export function EverBeenHotDrawer({
           </EditableField>
           <EditableField label="History Notes" align="stack">
             <Textarea
-              value={form.svgHistoryNotes}
+              value={formatHistoryNotes(historyForBrand(callHistory, "svg"))}
               readOnly
               rows={4}
               className="cursor-default resize-none bg-slate-100/80 text-xs font-semibold leading-5 dark:bg-slate-900/50"
@@ -777,7 +778,7 @@ export function EverBeenHotDrawer({
           </EditableField>
           <EditableField label="History Calls" align="stack">
             <Textarea
-              value={form.bentonHistoryCalls}
+              value={formatHistoryCalls(historyForBrand(callHistory, "benton"))}
               readOnly
               rows={4}
               className="cursor-default resize-none bg-slate-100/80 text-xs font-semibold leading-5 dark:bg-slate-900/50"
@@ -785,7 +786,7 @@ export function EverBeenHotDrawer({
           </EditableField>
           <EditableField label="History Notes" align="stack">
             <Textarea
-              value={form.bentonHistoryNotes}
+              value={formatHistoryNotes(historyForBrand(callHistory, "benton"))}
               readOnly
               rows={4}
               className="cursor-default resize-none bg-slate-100/80 text-xs font-semibold leading-5 dark:bg-slate-900/50"
