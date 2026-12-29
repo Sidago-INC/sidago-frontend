@@ -29,6 +29,7 @@ import { DialerBar } from "./_components/DialerBar";
 import { DialerWaitingView } from "./_components/DialerWaitingView";
 import { LiveCallCard } from "./_components/LiveCallCard";
 import { HotLeadsPanel } from "./_components/HotLeadsPanel";
+import { clickToCallLeads } from "./_lib/clickToCall";
 import { SimulatorPanel } from "./_components/SimulatorPanel";
 import { useDialer } from "./_lib/useDialer";
 import { playChime } from "./_lib/chime";
@@ -219,7 +220,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
 
   const [hotOpen, setHotOpen] = useState(false);
   // Hot leads and callbacks due: never auto-dialled, so they get their own panel.
-  const hotLeads = leads.filter((lead) => lead.leadType === "Hot");
+  const hotLeads = clickToCallLeads(leads, dialer.mode);
   // Dialer mode: once dialing starts, leads come to the agent. The manual list,
   // lead picker and Skip step aside so there is only one way of working at a time.
   const dialerMode = dialer.sessionOpen;

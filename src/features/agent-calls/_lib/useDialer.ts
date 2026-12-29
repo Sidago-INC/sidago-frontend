@@ -12,6 +12,7 @@ import {
   type DialerStatus,
   type SimulatorStatus,
 } from "./dialerApi";
+import { forgetPhone, openPhone, phoneBelongsHere, rememberPhone } from "./ringbabaPhone";
 import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
 
 const HEARTBEAT_MS = 30_000;
@@ -27,6 +28,8 @@ const DTMF_MAX_PER_SEND = 20;
 const DTMF_KEY = /^[0-9*#]$/;
 // Shown for any keypad failure that is not one of the backend's own sentences.
 const DTMF_FAILED = "The digits could not be sent. Try again.";
+
+type EndedCall = { callId: string; by: "agent" | "them"; at: string };
 
 type DtmfQueue = {
   /** The live call the queue belongs to; null between calls. */
@@ -109,6 +112,9 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const dtmfRef = useRef<DtmfQueue>({ callId: null, pending: "", shown: "", inFlight: false, lastSentAt: 0, timer: null });
   // The call the agent has hung up on: its keypad is closed and takes no more digits.
   const [dtmfEndedCallId, setDtmfEndedCallId] = useState<string | null>(null);
+  // The live call once it is over, and who ended it. Its lead stays on screen until the outcome is saved.
+  const [endedCall, setEndedCall] = useState<EndedCall | null>(null);
+  const hangingUpRef = useRef<string | null>(null);
   const [dtmfDigits, setDtmfDigits] = useState("");
   const [dtmfError, setDtmfError] = useState<string | null>(null);
 
@@ -116,6 +122,21 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const available = mode !== "off" && enabled;
   const isSimulator = mode === "simulator";
   const waiting = activity ? activity.queue.length : null;
+
+  /**
+   * The call is over: nothing more may be pressed into it. Digits still waiting
+   * are dropped, and a reply to one already on its way is ignored.
+   */
+  const callIsOver = useCallback((callId: string, by: EndedCall["by"]) => {
+    const q = dtmfRef.current;
+    if (q.timer) clearTimeout(q.timer);
+    q.timer = null;
+    q.pending = "";
+    q.callId = null;
+    setDtmfEndedCallId(callId);
+    setDtmfError(null);
+    setEndedCall((prev) => (prev?.callId === callId ? prev : { callId, by, at: new Date().toISOString() }));
+  }, []);
 
   // Initial state (also restores an open session — and a live call — after a reload).
   useEffect(() => {
@@ -160,6 +181,12 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       if (payload.status) setStatus(payload.status);
       if (payload.status === "ended") setAgentScreen(null);
     });
+    socket.on("dialer:call-ended", (payload: { callId: string }) => {
+      if (liveRef.current.activeCall?.callId !== payload.callId) return;
+      const byAgent = hangingUpRef.current === payload.callId;
+      callIsOver(payload.callId, byAgent ? "agent" : "them");
+      if (!byAgent) setNotice("The other side hung up. Now pick an outcome for this call.");
+    });
     socket.on("dialer:progress", (payload: DialerProgress) => {
       setProgress((prev) =>
         // The pushed event stamps dialingSince with the time of the feed run,
@@ -177,7 +204,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [sessionOpen, agentSlug]);
+  }, [sessionOpen, agentSlug, callIsOver]);
 
   // Heartbeat: if the tab closes, the server ends the session within minutes.
   useEffect(() => {
@@ -187,6 +214,30 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     }, HEARTBEAT_MS);
     return () => clearInterval(id);
   }, [sessionOpen, agentSlug]);
+
+  // RingBABA: the agent's browser phone, a hidden frame that carries the sound.
+  // Only in the tab that started dialing (it survives a refresh there): a
+  // manager looking at this agent's page must not take over their phone.
+  const phoneWanted = mode === "ringbaba" && sessionOpen && phoneBelongsHere(agentSlug);
+  // Stop signs the phone out before the page hears that the session is over;
+  // the phone then reports "signed out", which is no news to the agent.
+  const stopping = useRef(false);
+  useEffect(() => {
+    if (!phoneWanted) return;
+    return openPhone({
+      token: () => dialerApi.phoneToken(agentSlug).then((r) => r.token),
+      onReady: () => {
+        setError(null); // an earlier try may have failed
+        dialerApi
+          .phoneReady(agentSlug)
+          .then((r) => setStatus((s) => (s === "starting" ? r.status : s)))
+          .catch((err) => setError(errMessage(err)));
+      },
+      onError: (message) => {
+        if (!stopping.current) setError(message);
+      },
+    });
+  }, [phoneWanted, agentSlug]);
 
   const refreshActivity = useCallback(async () => {
     try {
@@ -236,7 +287,9 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const start = useCallback(
     () =>
       run(async () => {
+        stopping.current = false;
         const res = await dialerApi.start(agentSlug);
+        if (res.mode === "ringbaba") rememberPhone(agentSlug);
         setMode(res.mode);
         setAgentScreen(res.agentScreen);
         setStatus(res.session?.status ?? "ready");
@@ -270,7 +323,21 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const stop = useCallback(
     () =>
       run(async () => {
-        await dialerApi.stop(agentSlug);
+        stopping.current = true;
+        let answered: string | undefined;
+        try {
+          const res = await dialerApi.stop(agentSlug);
+          if (res.status === "on_call") answered = res.message ?? "Someone has just answered. Talk to them first, then click Stop again.";
+        } catch (err) {
+          stopping.current = false; // still dialing, so the phone's errors count
+          throw err;
+        }
+        if (answered) {
+          stopping.current = false;
+          setNotice(answered);
+          return;
+        }
+        forgetPhone(agentSlug);
         setAutoRun(false);
         setStatus("ended");
         setAgentScreen(null);
@@ -282,19 +349,18 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const hangup = useCallback(
     () =>
       run(async () => {
-        await dialerApi.hangup(agentSlug);
-        // The call is over: nothing more may be pressed into it. Digits still
-        // waiting are dropped, and a reply to one already on its way is ignored.
-        const q = dtmfRef.current;
-        if (q.timer) clearTimeout(q.timer);
-        q.timer = null;
-        q.pending = "";
-        if (q.callId) setDtmfEndedCallId(q.callId);
-        q.callId = null;
-        setDtmfError(null);
+        const callId = liveRef.current.activeCall?.callId ?? null;
+        hangingUpRef.current = callId;
+        try {
+          await dialerApi.hangup(agentSlug);
+        } catch (err) {
+          hangingUpRef.current = null;
+          throw err;
+        }
+        if (callId) callIsOver(callId, "agent");
         setNotice("Hung up. Now pick an outcome for this call.");
       }),
-    [agentSlug, run],
+    [agentSlug, run, callIsOver],
   );
   const manualDial = useCallback(
     (leadId: string) =>
@@ -304,7 +370,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
         setNotice(
           isSimulator
             ? "Calling. In the simulator the person answers straight away: talk, then pick an outcome below."
-            : "Calling through VICIdial. Talk when they answer, then pick an outcome below.",
+            : "Calling. Talk when they answer, then pick an outcome below.",
         );
         return res;
       }),
@@ -530,6 +596,8 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     sendDtmf,
     /** True once Hang up has succeeded on the live call: its keypad is closed for good. */
     dtmfEnded: activeCall !== null && dtmfEndedCallId === activeCall.callId,
+    /** Set once the live call is over: who hung up, and when. */
+    endedCall: activeCall !== null && endedCall?.callId === activeCall.callId ? endedCall : null,
     manualDial,
     sendOutcome,
     sim,

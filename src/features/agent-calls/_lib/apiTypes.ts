@@ -16,6 +16,8 @@ export type QueueLead = {
   leadType: string;
   lastCalledDate: string | null;
   followUpDate: string | null;
+  /** Calls queue only: set on a General lead whose booked call back is due. */
+  nextFollowUpDate?: string | null;
   companyId: string;
   // Nullable: the Calls Log LEFT JOINs companies, so a lead with no company
   // arrives with both of these null.
