@@ -35,6 +35,11 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import {
+  formatHistoryCalls,
+  historyForBrand,
+  useLeadCallHistory,
+} from "@/features/backoffice-currently-hot/_lib/use-lead-call-history";
 import { type AgentSmsRow, smsStatusOptions } from "../_lib/data";
 
 type AgentSmsDrawerProps = {
@@ -50,10 +55,6 @@ type AgentSmsDrawerProps = {
 };
 
 const iconClass = "h-4 w-4 stroke-[2]";
-const defaultHistoryCalls = `04/17/2026 - SMS Follow Up - No Answer
-04/13/2026 - SMS Follow Up - Left Voicemail
-04/10/2026 - SMS Follow Up - No Answer`;
-
 const callOutcomes = [
   {
     label: "No Answer",
@@ -216,6 +217,14 @@ export function AgentSmsDrawer({
     url.searchParams.set("lead", row.leadId);
     return url.toString();
   }, [row]);
+
+  // Real call history for this lead and brand, not sample text.
+  const { data: callHistory } = useLeadCallHistory(row?.leadId);
+  const historyCalls = row?.brandCode
+    ? formatHistoryCalls(historyForBrand(callHistory, row.brandCode))
+    : "";
+  const historyCallsText =
+    historyCalls || "No call history recorded yet.";
 
   const historyNotes = row?.smsLog.trim()
     ? row.smsLog
@@ -463,7 +472,7 @@ export function AgentSmsDrawer({
           <DetailCard label="History">
             <Detail
               label="History Calls"
-              value={<HistoryText value={defaultHistoryCalls} />}
+              value={<HistoryText value={historyCallsText} />}
             />
             <Detail
               label="History Notes"

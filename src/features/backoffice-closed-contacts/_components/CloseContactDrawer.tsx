@@ -55,6 +55,12 @@ import {
   type LeadPatchBody,
 } from "@/features/backoffice-shared/use-update-lead";
 import { showErrorToast, showSuccessToast } from "@/lib/toast";
+import { getHistoryEntries } from "@/features/agent-calls/_lib/history";
+import {
+  formatHistoryCalls,
+  formatHistoryNotes,
+  useLeadCallHistory,
+} from "@/features/backoffice-currently-hot/_lib/use-lead-call-history";
 
 type ClosedContactDrawerProps = {
   data: ClosedContactRow[];
@@ -66,12 +72,6 @@ type ClosedContactDrawerProps = {
 };
 
 const iconClass = "h-4 w-4 stroke-[2]";
-const defaultHistoryCalls = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
-const defaultHistoryNotes = `04/17/2026 - LEVEL 2 TOM - No Answer
-04/13/2026 - LEVEL 1 TOM - Left Voicemail
-04/10/2026 - LEVEL 1 TOM - No Answer`;
 const callOutcomes = [
   {
     label: "No Answer",
@@ -178,6 +178,8 @@ export function ClosedContactDrawer({
 
   const row = selectedIndex === null ? null : (data[selectedIndex] ?? null);
   const rowKey = row?.email ?? "";
+  // Real call history for this lead, all brands (same data as the Leads drawer).
+  const { data: callHistory } = useLeadCallHistory(row?.leadId);
   const initialForm = useMemo(() => (row ? getEditableState(row) : null), [row]);
   const form =
     formState?.key === rowKey
@@ -583,11 +585,19 @@ export function ClosedContactDrawer({
         <DetailCard label="History">
           <Detail
             label="History Calls"
-            value={<HistoryText value={defaultHistoryCalls} />}
+            value={
+              <HistoryText
+                value={formatHistoryCalls(getHistoryEntries(callHistory ?? {}))}
+              />
+            }
           />
           <Detail
             label="History Notes"
-            value={<HistoryText value={defaultHistoryNotes} />}
+            value={
+              <HistoryText
+                value={formatHistoryNotes(getHistoryEntries(callHistory ?? {}))}
+              />
+            }
           />
         </DetailCard>
 
