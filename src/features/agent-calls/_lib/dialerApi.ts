@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
 
-export type DialerMode = "off" | "simulator" | "vicidial";
+export type DialerMode = "off" | "simulator" | "vicidial" | "ringbaba";
 export type DialerStatus = "starting" | "ready" | "paused" | "on_call" | "ended";
 
 export type DialerSession = {
@@ -32,6 +32,8 @@ export type NothingToDialCode =
   | "dialer_not_configured"
   | "brand_off"
   | "daily_cap_reached"
+  | "safety_stop"
+  | "brand_daily_limit"
   | "no_caller_id"
   | "dialer_refused_leads"
   | "outside_calling_hours"
@@ -189,9 +191,15 @@ export const dialerApi = {
   start: (agentSlug: string): Promise<{ ok: boolean; mode: DialerMode; session: DialerSession; agentScreen: AgentScreenLogin | null }> =>
     api.post("/dialer/session/start", { agentSlug }),
 
+  /** RingBABA: a one-time sign-in for the hidden browser phone. */
+  phoneToken: (agentSlug: string): Promise<{ ok: boolean; token: string }> => api.post("/dialer/session/phone-token", { agentSlug }),
+  /** RingBABA: the phone is signed in, so calls may come. */
+  phoneReady: (agentSlug: string): Promise<{ ok: boolean; status: DialerStatus }> => api.post("/dialer/session/phone-ready", { agentSlug }),
+
   pause: (agentSlug: string) => api.post("/dialer/session/pause", { agentSlug }),
   resume: (agentSlug: string) => api.post("/dialer/session/resume", { agentSlug }),
-  stop: (agentSlug: string) => api.post("/dialer/session/stop", { agentSlug }),
+  /** status "on_call": someone answered in that moment, so the session stays open and `message` says so. */
+  stop: (agentSlug: string): Promise<{ ok: boolean; status: string; message?: string }> => api.post("/dialer/session/stop", { agentSlug }),
   hangup: (agentSlug: string) => api.post("/dialer/session/hangup", { agentSlug }),
   /**
    * In-call keypad: plays the digits (0-9, * and #, at most 20) into the live

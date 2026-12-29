@@ -24,6 +24,16 @@ export type DialerSettings = {
   droppedCallLimitPercent?: number;
   /** Gentler dialing with one agent: one line while only one agent is dialing. Absent on an older backend. */
   gentleSingleAgent?: boolean;
+  /** RingBABA only: the most calls the brand makes in a day. Absent on an older backend. */
+  dailyCallsPerBrand?: number;
+};
+
+/** RingBABA only: today's safety limits for a brand. */
+export type Protection = {
+  stop: "too_many_dropped" | "too_many_short" | "too_many_refused" | null;
+  callsToday: number;
+  callsPerDay: number;
+  callsLeft: number;
 };
 
 // ── Live manager view (GET /dialer/admin/live) ──────────────────────────────
@@ -188,11 +198,12 @@ export type BrandWithSettings = {
   displayName: string | null;
   isActive: boolean;
   settings: DialerSettings;
+  protection?: Protection | null;
 };
 
 export type Overview = {
   ok: boolean;
-  mode: "off" | "simulator" | "vicidial";
+  mode: "off" | "simulator" | "vicidial" | "ringbaba";
   missingConfig: string[];
   resultsSourceConfigured: boolean;
   webhooksConfigured: boolean;

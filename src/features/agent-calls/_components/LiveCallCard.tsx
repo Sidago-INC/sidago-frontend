@@ -13,8 +13,8 @@ const ZONES: Record<string, string> = {
   PST: "America/Los_Angeles",
 };
 
-function elapsed(fromIso: string): string {
-  const s = Math.max(0, Math.floor((Date.now() - Date.parse(fromIso)) / 1000));
+function elapsed(fromIso: string, toIso?: string): string {
+  const s = Math.max(0, Math.floor(((toIso ? Date.parse(toIso) : Date.now()) - Date.parse(fromIso)) / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
@@ -170,6 +170,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
     return () => clearInterval(id);
   }, []);
   if (!call) return null;
+  const ended = dialer.endedCall;
   const zone = lead ? ZONES[(lead.timezone ?? "").trim().toUpperCase()] : undefined;
   const theirTime = zone
     ? new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(new Date())
@@ -187,21 +188,27 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
       data-testid="live-call"
       data-lead-id={lead?.leadId ?? call.leadId}
       data-call-id={call.callId}
-      aria-label="Live call"
-      className="rounded-2xl border-2 border-blue-500 bg-blue-50 p-4 shadow-md shadow-blue-200/60 sm:p-5 dark:border-blue-500 dark:bg-blue-950/40 dark:shadow-none"
+      aria-label={ended ? "Call ended" : "Live call"}
+      className={`rounded-2xl border-2 bg-blue-50 p-4 shadow-md shadow-blue-200/60 sm:p-5 dark:bg-blue-950/40 dark:shadow-none ${
+        ended ? "border-amber-500 dark:border-amber-500" : "border-blue-500 dark:border-blue-500"
+      }`}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <div className="flex min-w-[7.5rem] shrink-0 flex-col items-center rounded-xl bg-blue-600 px-4 py-2 text-white">
+        <div
+          className={`flex min-w-[7.5rem] shrink-0 flex-col items-center rounded-xl px-4 py-2 text-white ${ended ? "bg-slate-600" : "bg-blue-600"}`}
+        >
           <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider">
-            <span aria-hidden="true" className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-white opacity-75 motion-safe:animate-ping" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
-            </span>
-            Live call
+            {!ended && (
+              <span aria-hidden="true" className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full rounded-full bg-white opacity-75 motion-safe:animate-ping" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+              </span>
+            )}
+            {ended ? "Call ended" : "Live call"}
           </span>
           {/* Fixed-width digits, so the timer does not wobble as it counts. */}
           <span role="timer" aria-label="Time on this call" className="font-mono text-3xl font-bold leading-tight tabular-nums">
-            {elapsed(call.at)}
+            {elapsed(call.at, ended?.at)}
           </span>
         </div>
 
@@ -230,7 +237,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
             disabled={padEnded}
             title={
               padEnded
-                ? "You have hung up: no more digits can be pressed into this call"
+                ? "The call is over: no more digits can be pressed into it"
                 : "Press digits into this call, for example to get through a phone menu"
             }
             className={`${control} border-2 ${
@@ -253,7 +260,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
             type="button"
             onClick={dialer.hangup}
             data-testid="live-call-hangup"
-            disabled={dialer.busy}
+            disabled={dialer.busy || ended !== null}
             className={`${control} bg-red-600 px-5 text-white hover:bg-red-500`}
           >
             <PhoneOff aria-hidden="true" className="h-5 w-5" /> Hang up
@@ -301,6 +308,11 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
         </p>
       )}
 
+      {ended && (
+        <p role="status" data-testid="live-call-ended" className="mt-3 text-sm font-bold text-amber-800 dark:text-amber-200">
+          {ended.by === "agent" ? "You hung up." : "The other side hung up."} Pick an outcome below to finish this call.
+        </p>
+      )}
       <p className="mt-3 text-xs text-blue-900/80 dark:text-blue-100/80">
         Type notes and pick an outcome below when you finish. They save to this call, in the same call history as every
         other call. The next call comes after you pick the outcome.
