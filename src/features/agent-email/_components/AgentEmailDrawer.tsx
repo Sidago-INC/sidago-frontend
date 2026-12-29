@@ -45,6 +45,11 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
+  formatHistoryCalls,
+  historyForBrand,
+  useLeadCallHistory,
+} from "@/features/backoffice-currently-hot/_lib/use-lead-call-history";
+import {
   type AgentEmailRow,
   formatEmailStatusLabel,
 } from "../_lib/data";
@@ -141,10 +146,6 @@ function EditableField({
 }
 
 const iconClass = "h-4 w-4 stroke-[2]";
-const defaultHistoryCalls = `04/17/2026 - Email Follow Up - No Answer
-04/13/2026 - Email Follow Up - Left Message
-04/10/2026 - Email Follow Up - No Answer`;
-
 const callOutcomes = [
   {
     label: "No Answer",
@@ -240,6 +241,14 @@ export function AgentEmailDrawer({
     url.searchParams.set("lead", row.leadId);
     return url.toString();
   }, [row]);
+
+  // Real call history for this lead and brand, not sample text.
+  const { data: callHistory } = useLeadCallHistory(row?.leadId);
+  const historyCalls = row?.brandCode
+    ? formatHistoryCalls(historyForBrand(callHistory, row.brandCode))
+    : "";
+  const historyCallsText =
+    historyCalls || "No call history recorded yet.";
 
   const historyNotes = row?.history.trim()
     ? row.history
@@ -522,7 +531,7 @@ export function AgentEmailDrawer({
           <DetailCard label="History">
             <EditableField label="History Calls" align="stack">
               <Textarea
-                value={defaultHistoryCalls}
+                value={historyCallsText}
                 readOnly
                 className="cursor-default bg-slate-100 text-xs font-semibold leading-5 dark:bg-slate-900/50"
               />
