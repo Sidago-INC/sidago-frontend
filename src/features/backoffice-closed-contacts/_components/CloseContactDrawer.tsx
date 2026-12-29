@@ -14,7 +14,13 @@ import {
 import type { Column } from "@/components/ui/Table";
 import { AdditionalContactsList } from "@/features/backoffice-shared/AdditionalContactsList";
 import { openPrintFrame } from "@/lib/print-html";
-import { contactTypeHint } from "@/features/lead-phones/_lib/format";
+import {
+  contactTypeHint,
+  preferredPhoneLabel,
+} from "@/features/lead-phones/_lib/format";
+import { DrawerPhoneNumbersCard } from "@/features/lead-phones/_components/DrawerPhoneNumbersCard";
+import { useDrawerPhoneDetail } from "@/features/lead-phones/_lib/use-drawer-phone-detail";
+import { LeadEmailsCard } from "@/features/lead-emails/_components/LeadEmailsCard";
 import type { ClosedContactRow } from "../_lib/data";
 import {
   type ClosedContactsTabKey,
@@ -185,6 +191,38 @@ export function ClosedContactDrawer({
     formState?.key === rowKey
       ? formState.value
       : initialForm;
+  const phoneBrandCode =
+    resolveClosedContactsBrandCode(
+      tabKey,
+      row?.brand,
+      extraBrands.map((brand) => brand.code),
+    ) ?? "";
+  const phoneDetailQuery = useDrawerPhoneDetail(
+    row?.leadId,
+    phoneBrandCode,
+    row
+      ? phoneBrandCode === "svg"
+        ? row.svgToBeCalledBy
+        : phoneBrandCode === "benton"
+          ? row.bentonToBeCalledBy
+          : phoneBrandCode === "95rm"
+            ? row.rm95ToBeCalledBy
+            : row.extraBrandStates?.[phoneBrandCode]?.toBeCalledBy
+      : undefined,
+    Boolean(row),
+  );
+  // The phone field mirrors the preferred number, which the Phone Numbers card
+  // changes on its own. Follow the saved value whenever it changes so a Save
+  // never sends back a number that was just made non-preferred.
+  const savedPhone = initialForm?.phone;
+  useEffect(() => {
+    if (savedPhone === undefined) return;
+    setFormState((current) =>
+      current && current.key === rowKey && current.value.phone !== savedPhone
+        ? { ...current, value: { ...current.value, phone: savedPhone } }
+        : current,
+    );
+  }, [rowKey, savedPhone]);
   const updateLead = useUpdateLead();
   const isDirty = useMemo(() => {
     if (!form || !initialForm) return false;
@@ -513,7 +551,10 @@ export function ClosedContactDrawer({
               className="text-xs font-semibold"
             />
           </EditableField>
-          <EditableField label="Preferred Phone">
+          {/* Typing a new number here replaces the PREFERRED number: the old
+              one is retired, not lost. Other numbers are managed in the
+              Phone Numbers card below. */}
+          <EditableField label={preferredPhoneLabel(phoneDetailQuery.data?.phones)}>
             <TextInput
               value={form.phone}
               onChange={(event) => updateForm("phone", event.target.value)}
@@ -521,14 +562,27 @@ export function ClosedContactDrawer({
             />
           </EditableField>
           <PreferredPhoneHint />
-          <EditableField label="Email">
-            <EmailInput
-              value={form.email}
-              onChange={(event) => updateForm("email", event.target.value)}
-              className="text-xs font-semibold"
+          <EditableField label="Email" align="stack">
+            <LeadEmailsCard
+              leadId={row.leadId}
+              confirmMethod="agent_promoted"
+              fallback={
+                <EmailInput
+                  value={form.email}
+                  onChange={(event) => updateForm("email", event.target.value)}
+                  className="text-xs font-semibold"
+                />
+              }
             />
           </EditableField>
         </DetailCard>
+
+        {row.leadId ? (
+          <DrawerPhoneNumbersCard
+            leadId={row.leadId}
+            detailQuery={phoneDetailQuery}
+          />
+        ) : null}
 
         <DetailCard label="Lead Details">
           {/* Read-only: the contact type of the number the lead is being called

@@ -14,13 +14,19 @@ import {
 import type { Column } from "@/components/ui/Table";
 import { getLeadDrawerTitle } from "@/features/backoffice-shared/constants";
 import { PreferredPhoneHint } from "@/features/lead-phones/_components/PreferredPhoneHint";
+import { DrawerPhoneNumbersCard } from "@/features/lead-phones/_components/DrawerPhoneNumbersCard";
+import { useDrawerPhoneDetail } from "@/features/lead-phones/_lib/use-drawer-phone-detail";
+import { LeadEmailsCard } from "@/features/lead-emails/_components/LeadEmailsCard";
 import {
   type CompanyRow,
 } from "@/features/companies/_lib/hooks";
 import { useUsers } from "@/features/backoffice-shared/use-users";
 import { openPrintFrame } from "@/lib/print-html";
 import { useDrawerCompanyIdentity } from "@/features/backoffice-shared/use-drawer-company-select";
-import { contactTypeHint } from "@/features/lead-phones/_lib/format";
+import {
+  contactTypeHint,
+  preferredPhoneLabel,
+} from "@/features/lead-phones/_lib/format";
 import { LEAD_TYPE_VALUES } from "@/types/lead-type.types";
 import {
   useUpdateLead,
@@ -224,6 +230,30 @@ export function CurrentlyHotDrawer({
     [row, variant, callHistory],
   );
   const form = formState?.key === rowKey ? formState.value : initialForm;
+  const phoneDetailQuery = useDrawerPhoneDetail(
+    row?.leadId,
+    variant,
+    row
+      ? isExtraVariant
+        ? row.extraBrandStates?.[variant]?.toBeCalledBy
+        : variant === "svg"
+          ? row.svgToBeCalledBy
+          : row.bentonToBeCalledBy
+      : undefined,
+    drawerOpen,
+  );
+  // The phone field mirrors the preferred number, which the Phone Numbers card
+  // changes on its own. Follow the saved value whenever it changes so a Save
+  // never sends back a number that was just made non-preferred.
+  const savedPhone = initialForm?.phone;
+  useEffect(() => {
+    if (savedPhone === undefined) return;
+    setFormState((current) =>
+      current && current.key === rowKey && current.value.phone !== savedPhone
+        ? { ...current, value: { ...current.value, phone: savedPhone } }
+        : current,
+    );
+  }, [rowKey, savedPhone]);
 
   // Replaced a searchable company picker plus two pieces of pinned state, four
   // effects and three queries that could settle in any order. Re-linking a lead
@@ -663,7 +693,10 @@ export function CurrentlyHotDrawer({
               className="text-xs font-semibold"
             />
           </EditableField>
-          <EditableField label="Preferred Phone">
+          {/* Typing a new number here replaces the PREFERRED number: the old
+              one is retired, not lost. Other numbers are managed in the
+              Phone Numbers card below. */}
+          <EditableField label={preferredPhoneLabel(phoneDetailQuery.data?.phones)}>
             <TextInput
               value={form.phone}
               onChange={(event) => updateForm("phone", event.target.value)}
@@ -671,14 +704,27 @@ export function CurrentlyHotDrawer({
             />
           </EditableField>
           <PreferredPhoneHint />
-          <EditableField label="Email">
-            <EmailInput
-              value={form.email}
-              onChange={(event) => updateForm("email", event.target.value)}
-              className="text-xs font-semibold"
+          <EditableField label="Email" align="stack">
+            <LeadEmailsCard
+              leadId={row.leadId}
+              confirmMethod="agent_promoted"
+              fallback={
+                <EmailInput
+                  value={form.email}
+                  onChange={(event) => updateForm("email", event.target.value)}
+                  className="text-xs font-semibold"
+                />
+              }
             />
           </EditableField>
         </DetailCard>
+
+        {row.leadId ? (
+          <DrawerPhoneNumbersCard
+            leadId={row.leadId}
+            detailQuery={phoneDetailQuery}
+          />
+        ) : null}
 
         <DetailCard label="Lead Details">
           {/* Read-only: the contact type of the number the lead is being called

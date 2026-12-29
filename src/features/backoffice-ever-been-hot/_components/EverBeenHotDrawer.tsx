@@ -18,6 +18,9 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { getLeadGridLabel } from "@/features/backoffice-shared/constants";
 import { PreferredPhoneHint } from "@/features/lead-phones/_components/PreferredPhoneHint";
+import { DrawerPhoneNumbersCard } from "@/features/lead-phones/_components/DrawerPhoneNumbersCard";
+import { useDrawerPhoneDetail } from "@/features/lead-phones/_lib/use-drawer-phone-detail";
+import { preferredPhoneLabel } from "@/features/lead-phones/_lib/format";
 import { useAgentSelectOptions } from "@/features/backoffice-shared/use-agent-select-options";
 import { useDrawerCompanyIdentity } from "@/features/backoffice-shared/use-drawer-company-select";
 import {
@@ -186,6 +189,30 @@ export function EverBeenHotDrawer({
     [row, variant],
   );
   const form = formState?.key === rowKey ? formState.value : initialForm;
+  const phoneDetailQuery = useDrawerPhoneDetail(
+    row?.leadId,
+    variant,
+    row
+      ? isExtraVariant
+        ? row.extraBrandStates?.[variant]?.toBeCalledBy
+        : variant === "svg"
+          ? row.svgToBeCalledBy
+          : row.bentonToBeCalledBy
+      : undefined,
+    drawerOpen,
+  );
+  // The phone field mirrors the preferred number, which the Phone Numbers card
+  // changes on its own. Follow the saved value whenever it changes so a Save
+  // never sends back a number that was just made non-preferred.
+  const savedPhone = initialForm?.phone;
+  useEffect(() => {
+    if (savedPhone === undefined) return;
+    setFormState((current) =>
+      current && current.key === rowKey && current.value.phone !== savedPhone
+        ? { ...current, value: { ...current.value, phone: savedPhone } }
+        : current,
+    );
+  }, [rowKey, savedPhone]);
   const updateLead = useUpdateLead();
   const svgAgentsQuery = useAgentSelectOptions("svg");
   const bentonAgentsQuery = useAgentSelectOptions("benton");
@@ -578,7 +605,10 @@ export function EverBeenHotDrawer({
               className="text-xs font-semibold"
             />
           </EditableField>
-          <EditableField label="Preferred Phone">
+          {/* Typing a new number here replaces the PREFERRED number: the old
+              one is retired, not lost. Other numbers are managed in the
+              Phone Numbers card below. */}
+          <EditableField label={preferredPhoneLabel(phoneDetailQuery.data?.phones)}>
             <TextInput
               value={form.phone}
               onChange={(event) => updateForm("phone", event.target.value)}
@@ -586,7 +616,7 @@ export function EverBeenHotDrawer({
             />
           </EditableField>
           <PreferredPhoneHint />
-          <EditableField label="Email">
+          <EditableField label="Email" align="stack">
             <LeadEmailsCard
               leadId={row.leadId}
               confirmMethod="agent_promoted"
@@ -600,6 +630,13 @@ export function EverBeenHotDrawer({
             />
           </EditableField>
         </DetailCard>
+
+        {row.leadId ? (
+          <DrawerPhoneNumbersCard
+            leadId={row.leadId}
+            detailQuery={phoneDetailQuery}
+          />
+        ) : null}
 
         <DetailCard label="Lead Details">
           <EditableField label="Contact Type">
