@@ -96,6 +96,13 @@ export type DialerState = {
   activeCall?: ActiveCall | null;
 };
 
+/** canLeave false: no message may be left, so the button only hangs up. */
+export type VoicemailOption = {
+  canLeave: boolean;
+  recording: string | null;
+  reason: "cap" | "no_recording" | "no_number" | null;
+};
+
 export type ActiveCall = {
   callId: string;
   leadId: string;
@@ -201,6 +208,12 @@ export const dialerApi = {
   /** status "on_call": someone answered in that moment, so the session stays open and `message` says so. */
   stop: (agentSlug: string): Promise<{ ok: boolean; status: string; message?: string }> => api.post("/dialer/session/stop", { agentSlug }),
   hangup: (agentSlug: string) => api.post("/dialer/session/hangup", { agentSlug }),
+  /** RingBABA: what the voicemail button will do for this call. */
+  voicemailOption: (agentSlug: string, callId: string): Promise<VoicemailOption> =>
+    api.get(`/dialer/session/voicemail?agentSlug=${encodeURIComponent(agentSlug)}&callId=${encodeURIComponent(callId)}`),
+  /** RingBABA: leaves the agent's recording on the voicemail that answered (or hangs up), logs the call and frees the agent. */
+  leaveVoicemail: (agentSlug: string, callId: string): Promise<{ ok: boolean; left: boolean; recording: string | null }> =>
+    api.post("/dialer/session/voicemail", { agentSlug, callId }),
   /**
    * In-call keypad: plays the digits (0-9, * and #, at most 20) into the live
    * call. Refused with a plain message (409) when the phone is not connected

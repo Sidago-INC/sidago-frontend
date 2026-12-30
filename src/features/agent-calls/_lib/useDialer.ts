@@ -11,9 +11,11 @@ import {
   type DialerProgress,
   type DialerStatus,
   type SimulatorStatus,
+  type VoicemailOption,
 } from "./dialerApi";
 import { forgetPhone, openPhone, phoneBelongsHere, rememberPhone } from "./ringbabaPhone";
 import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
+import { voicemailNotice } from "./voicemailButton";
 
 const HEARTBEAT_MS = 30_000;
 const ACTIVITY_MS = 5_000;
@@ -362,6 +364,50 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       }),
     [agentSlug, run, callIsOver],
   );
+  // ── Voicemail button (RingBABA) ──
+  // Null until the server has said what it will do for this call.
+  const [voicemailOption, setVoicemailOption] = useState<(VoicemailOption & { callId: string }) | null>(null);
+  const [leavingVoicemail, setLeavingVoicemail] = useState(false);
+  const liveCallId = activeCall?.callId ?? null;
+  useEffect(() => {
+    if (!liveCallId || mode !== "ringbaba") return;
+    let gone = false;
+    dialerApi
+      .voicemailOption(agentSlug, liveCallId)
+      .then((option) => {
+        if (!gone) setVoicemailOption({ ...option, callId: liveCallId });
+      })
+      .catch(() => {
+        // The button keeps its usual words; the server decides again on the click.
+      });
+    return () => {
+      gone = true;
+    };
+  }, [agentSlug, liveCallId, mode]);
+
+  /** One click: the recording goes on the voicemail, the call is logged and the next one can come. */
+  const leaveVoicemail = useCallback(async () => {
+    const callId = liveRef.current.activeCall?.callId;
+    if (!callId) return false;
+    setLeavingVoicemail(true);
+    // Only until the reply: a refused click must not leave "You hung up" behind.
+    hangingUpRef.current = callId;
+    const res = await run(() => dialerApi.leaveVoicemail(agentSlug, callId));
+    setLeavingVoicemail(false);
+    if (!res) {
+      hangingUpRef.current = null;
+      return false;
+    }
+    // The next call may already be on the screen: it stays.
+    if (liveRef.current.activeCall?.callId === callId) {
+      setActiveCall(null);
+      setStatus((s) => (s === "on_call" ? "ready" : s));
+    }
+    setNotice(voicemailNotice(res));
+    void refreshActivity();
+    return true;
+  }, [agentSlug, run, refreshActivity]);
+
   const manualDial = useCallback(
     (leadId: string) =>
       run(async () => {
@@ -590,6 +636,10 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     resume,
     stop,
     hangup,
+    /** RingBABA: the one-click voicemail. `voicemail` is null until it is known what the click will do. */
+    leaveVoicemail,
+    leavingVoicemail,
+    voicemail: activeCall !== null && voicemailOption?.callId === activeCall.callId ? voicemailOption : null,
     /** Keypad: the digits pressed on the live call, the last refusal (plain words), and one press. */
     dtmfDigits,
     dtmfError,

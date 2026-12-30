@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Grip, PhoneCall, PhoneOff } from "lucide-react";
+import { Grip, LoaderCircle, PhoneCall, PhoneOff, Voicemail } from "lucide-react";
 import type { QueueLead } from "../_lib/apiTypes";
 import type { DialerController } from "../_lib/useDialer";
+import { voicemailButton } from "../_lib/voicemailButton";
 import { DialerKeypad } from "./DialerKeypad";
 
 const ZONES: Record<string, string> = {
@@ -79,7 +80,16 @@ const control =
  * loaded (`lead` is null for that moment): the timer, the number and Hang up
  * are there at once, and the name fills in without the card moving.
  */
-export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead: QueueLead | null }) {
+export function LiveCallCard({
+  dialer,
+  lead,
+  onVoicemail,
+}: {
+  dialer: DialerController;
+  lead: QueueLead | null;
+  /** The one-click voicemail (RingBABA). */
+  onVoicemail: () => void;
+}) {
   const call = dialer.activeCall;
   const reduceMotion = useReducedMotion();
   const [, tick] = useState(0);
@@ -171,6 +181,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
   }, []);
   if (!call) return null;
   const ended = dialer.endedCall;
+  const voicemail = voicemailButton(dialer.voicemail);
   const zone = lead ? ZONES[(lead.timezone ?? "").trim().toUpperCase()] : undefined;
   const theirTime = zone
     ? new Intl.DateTimeFormat("en-US", { timeZone: zone, hour: "numeric", minute: "2-digit" }).format(new Date())
@@ -225,7 +236,7 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
           </p>
         </div>
 
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
           {/* Not tied to dialer.busy: the pad stays usable between presses. */}
           <button
             ref={keypadButtonRef}
@@ -256,12 +267,33 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
               </span>
             )}
           </button>
+          {dialer.mode === "ringbaba" && (
+            <button
+              type="button"
+              onClick={onVoicemail}
+              data-testid="live-call-voicemail"
+              disabled={dialer.busy || ended !== null}
+              title={voicemail.title}
+              className={`${control} px-5 ${
+                voicemail.leaves
+                  ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30 hover:bg-blue-500"
+                  : "border-2 border-slate-300 bg-white text-slate-700 hover:bg-slate-100 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:hover:bg-gray-800"
+              }`}
+            >
+              {dialer.leavingVoicemail ? (
+                <LoaderCircle aria-hidden="true" className="h-5 w-5 motion-safe:animate-spin" />
+              ) : (
+                <Voicemail aria-hidden="true" className="h-5 w-5" />
+              )}
+              {dialer.leavingVoicemail ? (voicemail.leaves ? "Leaving voicemail…" : "Hanging up…") : voicemail.label}
+            </button>
+          )}
           <button
             type="button"
             onClick={dialer.hangup}
             data-testid="live-call-hangup"
             disabled={dialer.busy || ended !== null}
-            className={`${control} bg-red-600 px-5 text-white hover:bg-red-500`}
+            className={`${control} bg-red-600 px-5 text-white hover:bg-red-500 ${dialer.mode === "ringbaba" ? "sm:ml-4" : ""}`}
           >
             <PhoneOff aria-hidden="true" className="h-5 w-5" /> Hang up
           </button>
@@ -314,6 +346,12 @@ export function LiveCallCard({ dialer, lead }: { dialer: DialerController; lead:
         </p>
       )}
       <p className="mt-3 text-xs text-blue-900/80 dark:text-blue-100/80">
+        {dialer.mode === "ringbaba" && !ended && (
+          <b>
+            Reached a voicemail? Click {voicemail.label}
+            {voicemail.leaves ? " after the beep" : ""}. It saves the call for you.{" "}
+          </b>
+        )}
         Type notes and pick an outcome below when you finish. They save to this call, in the same call history as every
         other call. The next call comes after you pick the outcome.
       </p>

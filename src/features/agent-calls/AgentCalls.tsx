@@ -612,6 +612,13 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     }
   };
 
+  // The one-click voicemail saves its own result; the list catches up behind it.
+  const handleVoicemail = async () => {
+    if (!(await dialer.leaveVoicemail())) return;
+    setCallBackScheduled(null);
+    void reloadQueue().catch(() => undefined);
+  };
+
   // A finished "saved" note fades after a few seconds.
   useEffect(() => {
     if (!outcomeStatus || outcomeStatus.busy) return;
@@ -744,7 +751,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
             // live call card at once (timer, number, Hang up, Keypad). It sits
             // in the same place as on the full page below, so React keeps the
             // same card when the details arrive and nothing jumps.
-            <LiveCallCard dialer={dialer} lead={null} />
+            <LiveCallCard dialer={dialer} lead={null} onVoicemail={handleVoicemail} />
           ) : (
             <DialerWaitingView dialer={dialer} hotCount={hotLeads.length} onOpenHot={() => setHotOpen(true)} />
           )}
@@ -796,7 +803,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
       <main className="space-y-3 px-4 py-4 sm:space-y-4 sm:px-4 sm:py-6">
         {dialerBar}
         {dialer.activeCall ? (
-          <LiveCallCard dialer={dialer} lead={currentLead} />
+          <LiveCallCard dialer={dialer} lead={currentLead} onVoicemail={handleVoicemail} />
         ) : (
           <QueuePriorityNotice leads={leads} timezone={timezone}>
             {timezoneFilter}
