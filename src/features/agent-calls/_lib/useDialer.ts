@@ -117,6 +117,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // The live call once it is over, and who ended it. Its lead stays on screen until the outcome is saved.
   const [endedCall, setEndedCall] = useState<EndedCall | null>(null);
   const hangingUpRef = useRef<string | null>(null);
+  const leavingVoicemailRef = useRef<string | null>(null);
   const [dtmfDigits, setDtmfDigits] = useState("");
   const [dtmfError, setDtmfError] = useState<string | null>(null);
 
@@ -188,6 +189,13 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       const byAgent = hangingUpRef.current === payload.callId;
       callIsOver(payload.callId, byAgent ? "agent" : "them");
       if (!byAgent) setNotice("The other side hung up. Now pick an outcome for this call.");
+    });
+    // Normally the click's own answer has cleared the call by now. After a
+    // reload in the middle of it, nobody is waiting for that answer.
+    socket.on("dialer:voicemail-left", (payload: { callId: string }) => {
+      if (liveRef.current.activeCall?.callId !== payload.callId) return;
+      setActiveCall(null);
+      setStatus((s) => (s === "on_call" ? "ready" : s));
     });
     socket.on("dialer:progress", (payload: DialerProgress) => {
       setProgress((prev) =>
@@ -388,11 +396,14 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   /** One click: the recording goes on the voicemail, the call is logged and the next one can come. */
   const leaveVoicemail = useCallback(async () => {
     const callId = liveRef.current.activeCall?.callId;
-    if (!callId) return false;
+    // A double click arrives before the button is off.
+    if (!callId || leavingVoicemailRef.current === callId) return false;
+    leavingVoicemailRef.current = callId;
     setLeavingVoicemail(true);
     // Only until the reply: a refused click must not leave "You hung up" behind.
     hangingUpRef.current = callId;
     const res = await run(() => dialerApi.leaveVoicemail(agentSlug, callId));
+    leavingVoicemailRef.current = null;
     setLeavingVoicemail(false);
     if (!res) {
       hangingUpRef.current = null;
