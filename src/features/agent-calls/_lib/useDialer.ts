@@ -13,7 +13,7 @@ import {
   type SimulatorStatus,
   type VoicemailOption,
 } from "./dialerApi";
-import { attemptOf, callKey, confirmed, earlyCall, isEarly, type PhoneCall } from "./earlyCall";
+import { callKey, confirmed, earlyCall, isEarly, isOfEarly, isSameCall, waitingLeadOf, type PhoneCall, type Waiting } from "./earlyCall";
 import { forgetPhone, openPhone, phoneBelongsHere, rememberPhone } from "./ringbabaPhone";
 import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
 import { voicemailNotice } from "./voicemailButton";
@@ -147,7 +147,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   /** The server's call. When the phone was quicker, what was done with the early call goes over to it. */
   const confirmCall = useCallback((call: ActiveCall) => {
     const early = liveRef.current.activeCall;
-    if (early && isEarly(early) && early.attemptCode === call.attemptCode) {
+    if (isSameCall(early, call)) {
       if (hangingUpRef.current === early.callId) hangingUpRef.current = call.callId;
       setDtmfEndedCallId((id) => (id === early.callId ? call.callId : id));
       setEndedCall((ended) => (ended?.callId === early.callId ? { ...ended, callId: call.callId } : ended));
@@ -265,14 +265,13 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     });
   }, [phoneWanted, agentSlug]);
 
-  // Which lead each call in the dialer is for, by our code for the call.
-  const leadOfCall = useRef(new Map<string, string>());
+  // The leads in the dialer at the last look, each with the number it was sent with.
+  const waitingRef = useRef<readonly Waiting[]>([]);
   const refreshActivity = useCallback(async () => {
     try {
       const a = await dialerApi.activity(agentSlug);
       setActivity(a);
-      if (leadOfCall.current.size > 200) leadOfCall.current.clear();
-      for (const row of a.queue) leadOfCall.current.set(row.code, row.leadId);
+      waitingRef.current = a.queue;
       if (a.progress !== undefined) setProgress(a.progress);
       return a;
     } catch {
@@ -284,30 +283,39 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // again because one of these changed.
   const earlyRef = useRef({ connected: (_call: PhoneCall): void => undefined, ended: (_call: PhoneCall): void => undefined });
   useEffect(() => {
-    const stillEarly = (code: string) => {
-      const live = liveRef.current.activeCall;
-      return live !== null && isEarly(live) && live.attemptCode === code;
-    };
     earlyRef.current = {
       connected: (call) => {
-        const code = attemptOf(call);
-        if (!code || liveRef.current.activeCall?.attemptCode === code) return;
-        setActiveCall(earlyCall(call, code, leadOfCall.current.get(code)));
+        // Only calls the dialer placed. The server tells the page about a clicked call.
+        if (call?.direction !== "auto") return;
+        const live = liveRef.current.activeCall;
+        const found = waitingLeadOf(call, waitingRef.current);
+        if (live) {
+          const bothNamed = Boolean(live.recordId && call.id);
+          // This call again: the phone repeats itself after a reconnect.
+          if (bothNamed ? live.recordId === call.id : found !== null && live.attemptCode === found.code) return;
+          // A call from the server that RingBABA's id cannot tell from this one
+          // (restored after a refresh, or clicked): the server's word only.
+          if (!bothNamed && !isEarly(live)) return;
+        }
+        const early = earlyCall(call, found);
+        setActiveCall(early);
         setStatus("on_call");
-        if (leadOfCall.current.has(code)) return;
-        // Sent to the dialer since the last look: look again.
+        if (found?.leadId) return;
+        // Sent to the dialer since the last look: look again. When several
+        // waiting leads were sent with this number, the server says which.
         void refreshActivity().then(() => {
-          const leadId = leadOfCall.current.get(code);
-          if (leadId) setActiveCall((prev) => (prev && isEarly(prev) && prev.attemptCode === code ? { ...prev, leadId } : prev));
+          const now = waitingLeadOf(call, waitingRef.current);
+          if (now?.leadId) setActiveCall((prev) => (prev?.callId === early.callId && !prev.leadId ? { ...prev, leadId: now.leadId, attemptCode: now.code } : prev));
         });
       },
       ended: (call) => {
-        const code = attemptOf(call);
-        if (!code || !stillEarly(code)) return;
+        const early = liveRef.current.activeCall;
+        if (!call || !isOfEarly(early, call)) return;
+        const callId = early!.callId;
         // Over before the server knew of it. The server opens the call for its
         // outcome if there is one to pick; if it stays silent, there is none.
         setTimeout(() => {
-          if (!stillEarly(code)) return;
+          if (liveRef.current.activeCall?.callId !== callId) return;
           setActiveCall(null);
           setStatus((s) => (s === "on_call" ? "ready" : s));
         }, UNCONFIRMED_MS);

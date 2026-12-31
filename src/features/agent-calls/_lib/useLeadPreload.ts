@@ -6,9 +6,13 @@ const FRESH_MS = 5 * 60_000;
 const MOST_KEPT = 20;
 
 /**
- * Loads the details of the leads that are waiting in the dialer, one at a time,
+ * Loads the details of the leads that are waiting in the dialer, two at a time,
  * so the lead is there the moment its call connects. Failures are left alone:
  * the page then loads the lead when it is shown, as always.
+ *
+ * Two, not one: a lead takes about 2 seconds to load, and with one at a time
+ * the lead whose call connected first was still waiting for its turn (seen on a
+ * real call, 31 December 2026).
  */
 export function useLeadPreload(agentSlug: string, leadIds: readonly string[]): (leadId: string) => LeadDetailResponse | null {
   const kept = useRef(new Map<string, { at: number; detail: LeadDetailResponse }>());
@@ -21,9 +25,11 @@ export function useLeadPreload(agentSlug: string, leadIds: readonly string[]): (
 
   useEffect(() => {
     let gone = false;
-    void (async () => {
-      for (const leadId of wanted ? wanted.split(",") : []) {
-        if (gone) return;
+    const leadIds = wanted ? wanted.split(",") : [];
+    let next = 0;
+    const work = async () => {
+      while (!gone && next < leadIds.length) {
+        const leadId = leadIds[next++];
         const have = kept.current.get(leadId);
         if ((have && Date.now() - have.at < FRESH_MS) || loading.current.has(leadId)) continue;
         loading.current.add(leadId);
@@ -39,7 +45,9 @@ export function useLeadPreload(agentSlug: string, leadIds: readonly string[]): (
           loading.current.delete(leadId);
         }
       }
-    })();
+    };
+    void work();
+    void work();
     return () => {
       gone = true;
     };

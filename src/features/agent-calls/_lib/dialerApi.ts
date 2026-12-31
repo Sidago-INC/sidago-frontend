@@ -110,6 +110,10 @@ export type ActiveCall = {
   phone: string;
   attemptCode: string;
   at: string;
+  /** RingBABA's own id of the call. The agent's browser phone names the same id. */
+  recordId?: string;
+  /** Set by the page only: the call's key from the moment the phone reported it (earlyCall.ts). */
+  key?: string;
 };
 
 export type SimulatorStatus = "NA" | "B" | "DC" | "AA" | "AL" | "DROP" | "PDROP";
@@ -145,6 +149,8 @@ export type DialerQueueRow = {
   voicemailSkipReason: string | null;
   pushedAt: string;
   batchNo: number | null;
+  /** The number it was sent to the dialer with, 10 digits: what the browser phone names when the call connects. */
+  dialled?: string | null;
 };
 
 /** A call no agent took, logged automatically. */
