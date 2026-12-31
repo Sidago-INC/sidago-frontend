@@ -3,6 +3,8 @@
 // go through Sidago's backend, so all this does is sign the phone in, report
 // when it is ready, and take it away again.
 
+import type { PhoneCall } from "./earlyCall.ts";
+
 const SCRIPT = "https://app.ringbaba.com/embed/v1.js";
 const SCRIPT_MS = 8_000;
 // How often a phone that never answers is opened anew.
@@ -12,7 +14,7 @@ const PHONE_TRIES = 4;
 const PHONE_WAITS = { asks: 12_000, ready: 20_000 };
 
 export type Phone = {
-  on: (event: string, fn: (payload: { code?: string; message?: string }) => void) => void;
+  on: (event: string, fn: (payload: { code?: string; message?: string; call?: PhoneCall }) => void) => void;
   /** Rejects when the phone cannot start. A phone that never answers is reported only here, not as an "error" event. */
   ready: Promise<unknown>;
   destroy: () => void;
@@ -81,7 +83,14 @@ function loadScript(): Promise<Cti> {
 
 /** Opens the phone; the returned function closes it. Nothing is reported after that. */
 export function openPhone(
-  opts: { token: () => Promise<string>; onReady: () => void; onError: (message: string) => void },
+  opts: {
+    token: () => Promise<string>;
+    onReady: () => void;
+    onError: (message: string) => void;
+    /** Someone is on the line now, long before the server says so. */
+    onConnected?: (call: PhoneCall) => void;
+    onEnded?: (call: PhoneCall) => void;
+  },
   load: () => Promise<Cti> = loadScript,
   waits = PHONE_WAITS,
 ): () => void {
@@ -125,6 +134,12 @@ export function openPhone(
       if (e?.code === "timeout") return stuck();
       clearTimeout(timer);
       opts.onError(phoneErrorMessage(e?.code));
+    });
+    mine.on("call.connected", (e) => {
+      if (live() && e?.call) opts.onConnected?.(e.call);
+    });
+    mine.on("call.ended", (e) => {
+      if (live() && e?.call) opts.onEnded?.(e.call);
     });
     mine.on("error", (e) => {
       if (!live()) return;

@@ -13,12 +13,15 @@ import {
   type SimulatorStatus,
   type VoicemailOption,
 } from "./dialerApi";
+import { attemptOf, callKey, confirmed, earlyCall, isEarly, type PhoneCall } from "./earlyCall";
 import { forgetPhone, openPhone, phoneBelongsHere, rememberPhone } from "./ringbabaPhone";
 import { describeAnswerMany, describeFeed, describeSimResult } from "./dialerMessages";
 import { voicemailNotice } from "./voicemailButton";
 
 const HEARTBEAT_MS = 30_000;
 const ACTIVITY_MS = 5_000;
+// The server knows of a call about 3 seconds after the phone does.
+const UNCONFIRMED_MS = 10_000;
 const AUTO_RUN_MS = 4_000;
 // Keypad. VICIdial keeps only the latest unsent digits and the agent's hidden
 // screen picks them up about once a second, so two requests close together can
@@ -141,6 +144,18 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     setEndedCall((prev) => (prev?.callId === callId ? prev : { callId, by, at: new Date().toISOString() }));
   }, []);
 
+  /** The server's call. When the phone was quicker, what was done with the early call goes over to it. */
+  const confirmCall = useCallback((call: ActiveCall) => {
+    const early = liveRef.current.activeCall;
+    if (early && isEarly(early) && early.attemptCode === call.attemptCode) {
+      if (hangingUpRef.current === early.callId) hangingUpRef.current = call.callId;
+      setDtmfEndedCallId((id) => (id === early.callId ? call.callId : id));
+      setEndedCall((ended) => (ended?.callId === early.callId ? { ...ended, callId: call.callId } : ended));
+    }
+    setActiveCall((prev) => confirmed(prev, call));
+    setStatus("on_call");
+  }, []);
+
   // Initial state (also restores an open session — and a live call — after a reload).
   useEffect(() => {
     if (!hookEnabled) return;
@@ -177,8 +192,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
     const socket = createAuthedSocket("/dialer", () => tokenService.getAccessToken(), { agentSlug });
     socketRef.current = socket;
     socket.on("dialer:call-connected", (payload: ActiveCall) => {
-      setActiveCall(payload);
-      setStatus("on_call");
+      confirmCall(payload);
     });
     socket.on("dialer:agent-state", (payload: { status: DialerStatus | null }) => {
       if (payload.status) setStatus(payload.status);
@@ -214,7 +228,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [sessionOpen, agentSlug, callIsOver]);
+  }, [sessionOpen, agentSlug, callIsOver, confirmCall]);
 
   // Heartbeat: if the tab closes, the server ends the session within minutes.
   useEffect(() => {
@@ -246,19 +260,72 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       onError: (message) => {
         if (!stopping.current) setError(message);
       },
+      onConnected: (call) => earlyRef.current.connected(call),
+      onEnded: (call) => earlyRef.current.ended(call),
     });
   }, [phoneWanted, agentSlug]);
 
+  // Which lead each call in the dialer is for, by our code for the call.
+  const leadOfCall = useRef(new Map<string, string>());
   const refreshActivity = useCallback(async () => {
     try {
       const a = await dialerApi.activity(agentSlug);
       setActivity(a);
+      if (leadOfCall.current.size > 200) leadOfCall.current.clear();
+      for (const row of a.queue) leadOfCall.current.set(row.code, row.leadId);
       if (a.progress !== undefined) setProgress(a.progress);
       return a;
     } catch {
       return null;
     }
   }, [agentSlug]);
+
+  // The phone's own news (earlyCall.ts). In a ref, so the phone is never opened
+  // again because one of these changed.
+  const earlyRef = useRef({ connected: (_call: PhoneCall): void => undefined, ended: (_call: PhoneCall): void => undefined });
+  useEffect(() => {
+    const stillEarly = (code: string) => {
+      const live = liveRef.current.activeCall;
+      return live !== null && isEarly(live) && live.attemptCode === code;
+    };
+    earlyRef.current = {
+      connected: (call) => {
+        const code = attemptOf(call);
+        if (!code || liveRef.current.activeCall?.attemptCode === code) return;
+        setActiveCall(earlyCall(call, code, leadOfCall.current.get(code)));
+        setStatus("on_call");
+        if (leadOfCall.current.has(code)) return;
+        // Sent to the dialer since the last look: look again.
+        void refreshActivity().then(() => {
+          const leadId = leadOfCall.current.get(code);
+          if (leadId) setActiveCall((prev) => (prev && isEarly(prev) && prev.attemptCode === code ? { ...prev, leadId } : prev));
+        });
+      },
+      ended: (call) => {
+        const code = attemptOf(call);
+        if (!code || !stillEarly(code)) return;
+        // Over before the server knew of it. The server opens the call for its
+        // outcome if there is one to pick; if it stays silent, there is none.
+        setTimeout(() => {
+          if (!stillEarly(code)) return;
+          setActiveCall(null);
+          setStatus((s) => (s === "on_call" ? "ready" : s));
+        }, UNCONFIRMED_MS);
+      },
+    };
+  }, [refreshActivity]);
+
+  /** The server's id of the live call. Asked for in the first seconds of a call, it is waited for. */
+  const serverCallId = useCallback(async (): Promise<string | null> => {
+    const key = callKey(liveRef.current.activeCall);
+    for (let waited = 0; waited < UNCONFIRMED_MS; waited += 100) {
+      const call = liveRef.current.activeCall;
+      if (!call || callKey(call) !== key) return null;
+      if (!isEarly(call)) return call.callId;
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    return null;
+  }, []);
 
   // What is in the dialer, refreshed while dialing.
   useEffect(() => {
@@ -290,9 +357,8 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // follows carries the same call and changes nothing.
   const showConnected = useCallback((call: ActiveCall | null | undefined) => {
     if (!call) return;
-    setActiveCall(call);
-    setStatus("on_call");
-  }, []);
+    confirmCall(call);
+  }, [confirmCall]);
 
   const start = useCallback(
     () =>
@@ -367,7 +433,9 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
           hangingUpRef.current = null;
           throw err;
         }
-        if (callId) callIsOver(callId, "agent");
+        // The server's id may have replaced the early one meanwhile (confirmCall).
+        const over = hangingUpRef.current ?? callId;
+        if (over) callIsOver(over, "agent");
         setNotice("Hung up. Now pick an outcome for this call.");
       }),
     [agentSlug, run, callIsOver],
@@ -376,7 +444,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   // Null until the server has said what it will do for this call.
   const [voicemailOption, setVoicemailOption] = useState<(VoicemailOption & { callId: string }) | null>(null);
   const [leavingVoicemail, setLeavingVoicemail] = useState(false);
-  const liveCallId = activeCall?.callId ?? null;
+  const liveCallId = activeCall && !isEarly(activeCall) ? activeCall.callId : null;
   useEffect(() => {
     if (!liveCallId || mode !== "ringbaba") return;
     let gone = false;
@@ -395,14 +463,19 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
 
   /** One click: the recording goes on the voicemail, the call is logged and the next one can come. */
   const leaveVoicemail = useCallback(async () => {
-    const callId = liveRef.current.activeCall?.callId;
+    const key = callKey(liveRef.current.activeCall);
     // A double click arrives before the button is off.
-    if (!callId || leavingVoicemailRef.current === callId) return false;
-    leavingVoicemailRef.current = callId;
+    if (!key || leavingVoicemailRef.current === key) return false;
+    leavingVoicemailRef.current = key;
     setLeavingVoicemail(true);
-    // Only until the reply: a refused click must not leave "You hung up" behind.
-    hangingUpRef.current = callId;
-    const res = await run(() => dialerApi.leaveVoicemail(agentSlug, callId));
+    let callId: string | null = null;
+    const res = await run(async () => {
+      callId = await serverCallId();
+      if (!callId) throw new Error("The voicemail could not be left. You are still on the call: click Hang up, then pick an outcome below.");
+      // Only until the reply: a refused click must not leave "You hung up" behind.
+      hangingUpRef.current = callId;
+      return dialerApi.leaveVoicemail(agentSlug, callId);
+    });
     leavingVoicemailRef.current = null;
     setLeavingVoicemail(false);
     if (!res) {
@@ -410,14 +483,14 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       return false;
     }
     // The next call may already be on the screen: it stays.
-    if (liveRef.current.activeCall?.callId === callId) {
+    if (callKey(liveRef.current.activeCall) === key) {
       setActiveCall(null);
       setStatus((s) => (s === "on_call" ? "ready" : s));
     }
     setNotice(voicemailNotice(res));
     void refreshActivity();
     return true;
-  }, [agentSlug, run, refreshActivity]);
+  }, [agentSlug, run, refreshActivity, serverCallId]);
 
   const manualDial = useCallback(
     (leadId: string) =>
@@ -499,7 +572,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
 
   // A new call starts with an empty digit line; when the call ends, anything
   // still waiting is dropped (it must never play into the next call).
-  const dtmfCallId = activeCall?.callId ?? null;
+  const dtmfCallId = callKey(activeCall);
   useEffect(() => {
     const q = dtmfRef.current;
     if (q.timer) clearTimeout(q.timer);
@@ -521,9 +594,11 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
   const sendOutcome = useCallback(
     async (args: { leadId: string; resultCode: string; notes?: string; followUpDate?: string }) => {
       if (!activeCall) return false;
-      const res = await run(() =>
-        dialerApi.outcome({ agentSlug, callId: activeCall.callId, ...args }),
-      );
+      const res = await run(async () => {
+        const callId = await serverCallId();
+        if (!callId) throw new Error("This call is not saved yet, so the outcome could not be saved. Please pick it again in a moment.");
+        return dialerApi.outcome({ agentSlug, callId, ...args });
+      });
       if (!res) return false;
       setActiveCall(null);
       setStatus((s) => (s === "on_call" ? "ready" : s));
@@ -531,7 +606,7 @@ export function useDialer(agentSlug: string, opts: { enabled?: boolean } = {}) {
       void refreshActivity();
       return true;
     },
-    [activeCall, agentSlug, run, refreshActivity],
+    [activeCall, agentSlug, run, refreshActivity, serverCallId],
   );
 
   // ── Staging simulator ──

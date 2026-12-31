@@ -33,6 +33,8 @@ import { clickToCallLeads } from "./_lib/clickToCall";
 import { SimulatorPanel } from "./_components/SimulatorPanel";
 import { useDialer } from "./_lib/useDialer";
 import { playChime } from "./_lib/chime";
+import { callKey } from "./_lib/earlyCall";
+import { useLeadPreload } from "./_lib/useLeadPreload";
 import {
   QueueTimezoneFilter,
   type QueueTimezone,
@@ -229,8 +231,12 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
   // it until the outcome is saved. The connected call makes its company "called
   // today", so the 90-second queue refresh drops the lead from the list mid-call;
   // the page therefore keeps its own copy of the lead (dialerLead) for the call.
-  const activeCallId = dialer.activeCall?.callId ?? null;
-  const activeCallLeadId = dialer.activeCall?.leadId ?? null;
+  // The phone may open the call before the server knows it (earlyCall.ts): one
+  // key for both, so nothing is shown, loaded or sounded twice.
+  const activeCallKey = callKey(dialer.activeCall);
+  const activeCallLeadId = dialer.activeCall?.leadId || null;
+  const waitingLeadIds = dialer.mode === "ringbaba" && dialerMode ? (dialer.activity?.queue ?? []).map((row) => row.leadId) : [];
+  const preloaded = useLeadPreload(agentSlug, waitingLeadIds);
   const callLeadFromQueue = activeCallLeadId
     ? leads.find((lead) => lead.leadId === activeCallLeadId) ?? null
     : null;
@@ -268,6 +274,11 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
       setDialerLead(inQueue);
       return;
     }
+    const ready = preloaded(activeCallLeadId);
+    if (ready) {
+      setDialerLead(queueLeadFromDetail(ready));
+      return;
+    }
     let cancelled = false;
     agentCallsApi
       .detail(activeCallLeadId, agentSlug)
@@ -282,25 +293,25 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     };
     // Re-run per connected call, not on every queue refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeCallId, activeCallLeadId, agentSlug]);
+  }, [activeCallKey, activeCallLeadId, agentSlug]);
 
   // Make a new connected call impossible to miss: a chime, and the tab title.
   const poppedCallRef = useRef<string | null>(null);
   const baseTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "");
   useEffect(() => {
-    if (!activeCallId) {
+    if (!activeCallKey) {
       if (poppedCallRef.current) document.title = baseTitleRef.current;
       poppedCallRef.current = null;
       return;
     }
-    if (poppedCallRef.current === activeCallId) return;
+    if (poppedCallRef.current === activeCallKey) return;
     if (!poppedCallRef.current) baseTitleRef.current = document.title;
-    poppedCallRef.current = activeCallId;
-    if (activeCallId !== dialer.restoredCallId) playChime();
-  }, [activeCallId, dialer.restoredCallId]);
+    poppedCallRef.current = activeCallKey;
+    if (dialer.activeCall?.callId !== dialer.restoredCallId) playChime();
+  }, [activeCallKey, dialer.activeCall?.callId, dialer.restoredCallId]);
   useEffect(() => {
-    if (activeCallId && currentLead?.fullName) document.title = `● Live call: ${currentLead.fullName}`;
-  }, [activeCallId, currentLead?.fullName]);
+    if (activeCallKey && currentLead?.fullName) document.title = `● Live call: ${currentLead.fullName}`;
+  }, [activeCallKey, currentLead?.fullName]);
   useEffect(() => () => {
     if (poppedCallRef.current) document.title = baseTitleRef.current;
   }, []);
@@ -346,26 +357,34 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     const leadId = currentLead?.leadId;
     if (!leadId) return;
     let cancelled = false;
-    setDetailLoading(true);
+    const show = (res: LeadDetailResponse) => {
+      setDetail(res);
+      setSelectedPhoneId(res.nextPhone?.id ?? null);
+      const nextForm = formFromDetail(res);
+      // Keep a note the agent typed while this lead's details were loading;
+      // text belonging to any other lead is dropped.
+      setFormSlot((slot) => formAfterDetail(slot, res));
+      setCallBackDateError(
+        getLeadCallBackDateError(
+          nextForm.callBackDate,
+          res.brandState,
+        ),
+      );
+    };
+    // Loaded while the lead was waiting in the dialer: shown at once. What comes
+    // now only brings the facts up to date and leaves the agent's form alone.
+    const ready = preloaded(leadId);
+    if (ready) show(ready);
+    setDetailLoading(!ready);
     agentCallsApi
       .detail(leadId, agentSlug)
       .then((res) => {
         if (cancelled) return;
-        setDetail(res);
-        setSelectedPhoneId(res.nextPhone?.id ?? null);
-        const nextForm = formFromDetail(res);
-        // Keep a note the agent typed while this lead's details were loading;
-        // text belonging to any other lead is dropped.
-        setFormSlot((slot) => formAfterDetail(slot, res));
-        setCallBackDateError(
-          getLeadCallBackDateError(
-            nextForm.callBackDate,
-            res.brandState,
-          ),
-        );
+        if (ready) setDetail(res);
+        else show(res);
       })
       .catch((err) => {
-        if (cancelled) return;
+        if (cancelled || ready) return;
         setModal({ title: "Error", message: errMessage(err) });
       })
       .finally(() => {
@@ -374,7 +393,7 @@ export function AgentCalls({ dialerPage = false }: { dialerPage?: boolean } = {}
     return () => {
       cancelled = true;
     };
-  }, [currentLead?.leadId, agentSlug]);
+  }, [currentLead?.leadId, agentSlug, preloaded]);
 
   // A result logged on this lead is applied to its numbers a few seconds later,
   // in the background, so the refetch that follows a log can still show the

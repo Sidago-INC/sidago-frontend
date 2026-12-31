@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Grip, LoaderCircle, PhoneCall, PhoneOff, Voicemail } from "lucide-react";
 import type { QueueLead } from "../_lib/apiTypes";
 import type { DialerController } from "../_lib/useDialer";
+import { callKey } from "../_lib/earlyCall";
 import { voicemailButton } from "../_lib/voicemailButton";
 import { DialerKeypad } from "./DialerKeypad";
 
@@ -95,8 +96,8 @@ export function LiveCallCard({
   const [, tick] = useState(0);
   // The keypad starts closed on every call.
   const [padOpen, setPadOpen] = useState(false);
-  const callId = call?.callId ?? null;
-  useEffect(() => setPadOpen(false), [callId]);
+  const oneCall = callKey(call);
+  useEffect(() => setPadOpen(false), [oneCall]);
   // After Hang up the call is over: the pad closes and cannot be opened again for this call.
   const padEnded = dialer.dtmfEnded;
   useEffect(() => {
@@ -192,7 +193,7 @@ export function LiveCallCard({
     <motion.section
       // One entrance per call: a short drop-in so the arrival is felt, skipped
       // for anyone who has asked their system for less motion.
-      key={call.callId}
+      key={oneCall}
       initial={reduceMotion ? false : { opacity: 0, y: -10, scale: 0.985 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: 0.18, ease: "easeOut" }}
